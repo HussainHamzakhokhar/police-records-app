@@ -1,0 +1,240 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, CalendarDays, Check, Languages, X, Home } from 'lucide-react';
+import { useLang } from '../i18n';
+import { displayToIso, isoToDisplay, maskDate } from '../utils/format';
+
+export function TopBar({ title, onBack, onHome, right }) {
+  const { t, lang, setLang } = useLang();
+  const BackIcon = lang === 'ur' ? ArrowRight : ArrowLeft;
+  return (
+    <header className="sticky top-0 z-30 bg-navy-900 text-white shadow-lg safe-top">
+      <div className="flex items-center gap-2 px-3 h-14">
+        {onBack && (
+          <button onClick={onBack} aria-label={t('back')} className="icon-btn">
+            <BackIcon size={24} />
+          </button>
+        )}
+        <h1 className="flex-1 truncate text-lg font-bold">{title}</h1>
+        {right}
+        {onHome && (
+          <button onClick={onHome} aria-label={t('home')} className="icon-btn">
+            <Home size={22} />
+          </button>
+        )}
+        <button
+          onClick={() => setLang(lang === 'en' ? 'ur' : 'en')}
+          className="flex items-center gap-1 rounded-full bg-white/15 px-3 py-1.5 text-sm font-semibold active:bg-white/25"
+        >
+          <Languages size={16} />
+          <span className={lang === 'en' ? 'font-urdu' : ''}>{t('langSwitch')}</span>
+        </button>
+      </div>
+    </header>
+  );
+}
+
+export function Tabs({ tabs, value, onChange }) {
+  return (
+    <div className="sticky top-14 z-20 flex bg-navy-800 px-2 pb-2">
+      {tabs.map((tb) => (
+        <button
+          key={tb.value}
+          onClick={() => onChange(tb.value)}
+          className={`flex-1 rounded-xl py-3 text-base font-bold transition ${
+            value === tb.value ? 'bg-white text-navy-900 shadow' : 'text-sky-100'
+          }`}
+        >
+          <span className="inline-flex items-center gap-2">{tb.icon}{tb.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Section({ title, icon, children, tone = 'default', step }) {
+  return (
+    <section className={`card ${tone === 'soft' ? 'bg-sky-50/70' : ''}`}>
+      {title && (
+        <h2 className="mb-3 flex items-center gap-2 text-base font-bold text-navy-900">
+          {step != null && <span className="grid h-7 w-7 place-items-center rounded-full bg-navy-900 text-xs text-white">{step}</span>}
+          {icon && <span className="text-sky-600">{icon}</span>}
+          <span>{title}</span>
+        </h2>
+      )}
+      <div className="space-y-3">{children}</div>
+    </section>
+  );
+}
+
+export function TextField({ label, value, onChange, type = 'text', inputMode, multiline, placeholder, dir }) {
+  const C = multiline ? 'textarea' : 'input';
+  return (
+    <label className="block">
+      <span className="field-label">{label}</span>
+      <C
+        className={`field-input ${multiline ? 'min-h-[84px]' : ''}`}
+        type={multiline ? undefined : type}
+        inputMode={inputMode}
+        value={value ?? ''}
+        placeholder={placeholder}
+        dir={dir || 'auto'}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </label>
+  );
+}
+
+// Manual typing (DD-MM-YYYY) AND a calendar picker. Never pre-fills today's date.
+export function DateField({ label, value, onChange }) {
+  const { t } = useLang();
+  const [text, setText] = useState(isoToDisplay(value));
+  const [bad, setBad] = useState(false);
+  const pickerRef = useRef(null);
+  useEffect(() => {
+    setText(isoToDisplay(value));
+    setBad(false);
+  }, [value]);
+
+  const commit = (txt) => {
+    if (!txt) { setBad(false); onChange(''); return; }
+    const iso = displayToIso(txt);
+    if (iso) { setBad(false); onChange(iso); } else setBad(true);
+  };
+  const openPicker = () => {
+    const el = pickerRef.current;
+    if (!el) return;
+    try { el.showPicker(); } catch { el.click(); }
+  };
+  return (
+    <div>
+      <span className="field-label">{label}</span>
+      <div className={`flex items-stretch overflow-hidden rounded-xl border-2 bg-white ${bad ? 'border-red-500' : 'border-slate-200 focus-within:border-sky-500'}`}>
+        <input
+          className="min-w-0 flex-1 bg-transparent px-3 py-3 text-base outline-none"
+          dir="ltr"
+          inputMode="numeric"
+          placeholder={t('datePlaceholder')}
+          value={text}
+          onChange={(e) => {
+            const v = maskDate(e.target.value);
+            setText(v);
+            if (v.length === 10) commit(v);
+            else if (v === '') commit('');
+          }}
+          onFocus={(e) => e.target.select()}
+          onBlur={() => commit(text)}
+        />
+        {text && (
+          <button type="button" aria-label={t('clearDate')} onClick={() => { setText(''); commit(''); }} className="px-2 text-slate-400 active:text-red-500">
+            <X size={20} />
+          </button>
+        )}
+        <button type="button" aria-label={t('pickDate')} onClick={openPicker} className="relative bg-sky-100 px-4 text-navy-800 active:bg-sky-200">
+          <CalendarDays size={22} />
+          <input
+            ref={pickerRef}
+            type="date"
+            tabIndex={-1}
+            className="pointer-events-none absolute inset-0 opacity-0"
+            value={value || ''}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        </button>
+      </div>
+      {bad && <p className="mt-1 text-sm text-red-600">{t('invalidDate')} (DD-MM-YYYY)</p>}
+    </div>
+  );
+}
+
+// Big tappable option cards. Tapping the selected card again clears it.
+export function ChoiceCards({ options, value, onChange, cols = 2 }) {
+  return (
+    <div className={`grid gap-2 ${cols === 3 ? 'grid-cols-3' : cols === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+      {options.map((o) => {
+        const on = value === o.value;
+        return (
+          <button
+            type="button"
+            key={o.value}
+            onClick={() => onChange(on ? '' : o.value)}
+            className={`flex min-h-[56px] items-center gap-2 rounded-xl border-2 px-3 py-2 text-start text-[15px] font-semibold leading-snug transition ${
+              on ? 'border-navy-800 bg-navy-900 text-white shadow-md' : 'border-slate-200 bg-white text-navy-900 active:bg-sky-50'
+            }`}
+          >
+            <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 ${on ? 'border-sky-300 bg-sky-400' : 'border-slate-300'}`}>
+              {on && <Check size={14} strokeWidth={3} />}
+            </span>
+            <span>{o.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function CheckRow({ label, checked, onChange }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onChange(checked ? 0 : 1)}
+      className={`flex w-full items-center gap-3 rounded-xl border-2 px-3 py-3 text-start text-[15px] font-semibold ${
+        checked ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-slate-200 bg-white text-navy-900'
+      }`}
+    >
+      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-md border-2 ${checked ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white'}`}>
+        {checked ? <Check size={18} strokeWidth={3} /> : null}
+      </span>
+      <span>{label}</span>
+    </button>
+  );
+}
+
+export function Badge({ tone = 'slate', children }) {
+  const tones = {
+    slate: 'bg-slate-100 text-slate-700',
+    green: 'bg-emerald-100 text-emerald-800',
+    amber: 'bg-amber-100 text-amber-800',
+    blue: 'bg-sky-100 text-sky-800',
+    navy: 'bg-navy-900 text-white',
+    red: 'bg-red-100 text-red-800',
+  };
+  return <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ${tones[tone]}`}>{children}</span>;
+}
+
+export function Toast({ toast }) {
+  if (!toast) return null;
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4">
+      <div className={`rounded-2xl px-5 py-3 text-base font-semibold text-white shadow-2xl ${toast.error ? 'bg-red-600' : 'bg-navy-900'}`}>
+        {toast.text}
+      </div>
+    </div>
+  );
+}
+
+export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel, danger, onConfirm, onCancel }) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center">
+      <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+        <h3 className="text-lg font-bold text-navy-900">{title}</h3>
+        {body && <div className="mt-2 text-[15px] text-slate-700">{body}</div>}
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          <button className="btn-secondary" onClick={onCancel}>{cancelLabel}</button>
+          <button className={danger ? 'btn-danger' : 'btn-primary'} onClick={onConfirm}>{confirmLabel}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function KV({ label, value }) {
+  const { t } = useLang();
+  const empty = value === null || value === undefined || value === '';
+  return (
+    <div className="flex items-start justify-between gap-3 border-b border-slate-100 py-2 last:border-0">
+      <span className="text-sm text-slate-500">{label}</span>
+      <span className={`text-end text-[15px] font-semibold ${empty ? 'text-slate-300' : 'text-navy-900'}`}>{empty ? t('dash') : value}</span>
+    </div>
+  );
+}

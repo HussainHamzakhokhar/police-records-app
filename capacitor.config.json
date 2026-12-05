@@ -1,0 +1,13 @@
+{
+  "appId": "pk.policerecords.app",
+  "appName": "Police Records",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "CapacitorSQLite": {
+      "androidIsEncryption": false
+    }
+  }
+}

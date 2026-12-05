@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Police Records</string>
+    <string name="title_activity_main">Police Records</string>
+    <string name="package_name">pk.policerecords.app</string>
+    <string name="custom_url_scheme">pk.policerecords.app</string>
+</resources>

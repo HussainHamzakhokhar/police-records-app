@@ -1,0 +1,80 @@
+# Police Records App — Project Notes
+
+_Last updated: 5 December 2026 · Current version: **1.2** (versionCode 3)_
+_Developed by HussainDevelopersCompany_
+
+## What this is
+An offline Android app for police record keeping, in English and Urdu.
+- **FIR Record:** enter and check FIRs with the full investigation workflow.
+- **Police File / Misaal Record (مثل ریکارڈ):** enter and check file movement records.
+- All data stays in a SQLite database on the phone. The app has no internet permission.
+
+## Where everything is
+| What | Location |
+|---|---|
+| APK to install on phones | `~/Desktop/PoliceRecords-APK/PoliceRecords-v1.2-release.apk` |
+| Play Store upload file | `~/Desktop/PoliceRecords-APK/PoliceRecords-v1.2-PlayStore.aab` |
+| Play Store guide, listing text, privacy policy | `PLAY-STORE-GUIDE.md`, `PRIVACY-POLICY.md` |
+| Source code | `~/Desktop/police-records-app/` |
+| Full guide (install, use, backup, build) | `~/Desktop/police-records-app/README.md` |
+| Database schema | `~/Desktop/police-records-app/database/schema.sql` |
+| **Release signing key — keep safe!** | `~/Desktop/police-records-app/signing/` |
+
+> ⚠️ Copy the `signing/` folder to a USB stick. Every future update must be signed with this key.
+> Without it, phones cannot update the app, and reinstalling it deletes the records.
+
+## Features done
+- Home screen: FIR and Misaal cards, 6 summary counts from the database, Backup & Restore, Settings
+- **English / اردو** switch at the top of every screen (Urdu is shown right-to-left in Nastaliq font)
+- "HussainDevelopersCompany" in small text at the bottom of the home screen
+- **FIR:** FIR No. and date, complainant plus extra complainants, multiple accused,
+  Investigation Under Process / Completed, Arrested / Not Arrested, Police and Judicial Remand,
+  Section 173 (Khana 2 / Khana 3 / Ikhraj), Arrest Pending stages (Warrant, Ishtiharat, 512, Munshi),
+  Road Baraye Front Desk, Prosecution Branch, Road Pending / Road Wapis
+- **Misaal:** Misaal No., Muqadma No., date, subject, remarks, plus four locations
+  (Tafteeshi / Afsaran-e-Bala / Adalat / Prosecution), each with its own date and remarks
+- A record can be saved at any stage. After saving, the app shows the internal record no. with View, Enter Another, and Dashboard buttons
+- Check Record: search and filters, then View / Edit / Print-PDF / Delete, plus CSV export
+- Dates can be typed as DD-MM-YYYY or picked from a calendar. Today's date is never filled in automatically
+- Backup through the Android file picker, a daily automatic copy (last 7 kept), and restore that checks the file and saves a safety copy first
+- Optional PIN lock and DEMO records (in Settings)
+
+## Changes in v1.1 (requested 5 Dec 2026)
+1. **Check Record starts empty.** Records only show after tapping Search or choosing a filter. Reset clears the list.
+2. **Misaal: only ONE of the four options can be ticked.** Ticking one unticks the others. Dates already typed under the other options are kept.
+
+## Changes in v1.2 (requested 5 Dec 2026)
+1. **Name of Police Station (نام تھانہ)** on both FIR and Misaal records: entry form (first field), view, print/PDF,
+   CSV export, result cards, and a new "Police Station" search button. New records start with the station used last time.
+   Database migration 2 adds the column; old records are kept (their station is blank until edited).
+2. **Security:** screenshots/screen recording blocked and app hidden in recent apps (FLAG_SECURE); PIN hashed with
+   PBKDF2 (old PINs upgrade automatically on next unlock); wait after 5 wrong PINs (30 s doubling, max 15 min, survives
+   restarting the app); current PIN needed to change/remove PIN; 🔒 Lock-now button and "set a PIN" reminder on home.
+3. Tested in Chrome: 20 automated checks (station save/search/view in FIR and Misaal, prefill, Urdu label, PIN rules).
+
+## Testing status
+- ✅ 31 automated checks passed in Chrome: saving, editing, search, filters, Urdu, PIN, date checks, the one-tick Misaal rule
+- ✅ The APK builds and is signed. It requests no permissions
+- ⏳ **Still to test on a real phone:** closing and reopening the app, restarting the phone, Create Backup → Restore, and Print / Save as PDF
+
+## Differences from the original prompt
+- The database file on the phone is named `police_recordsSQLite.db` (the SQLite plugin adds that ending)
+- Arrest Pending stages appear automatically when "Accused Not Arrested" is selected
+- The database is not encrypted. It is in private app storage and Google cloud backup is off. This keeps backup files restorable on any phone
+- "Pending Roads" counts only FIRs marked Road Pending. "Files with Prosecution Branch" counts Misaal files only
+- If a half-filled entry form is open and you open a record from Check Record, the form is cleared
+
+## How to make a new version
+1. Change the code in `src/`
+2. In `android/app/build.gradle`, raise `versionCode` (e.g. 3 → 4) and `versionName` (e.g. "1.3")
+3. Build:
+   ```bash
+   cd ~/Desktop/police-records-app
+   npm run build && npx cap sync android
+   cd android
+   export JAVA_HOME=~/.jdks/jdk-21.0.12.1+1/Contents/Home ANDROID_HOME=~/Library/Android/sdk
+   ./gradlew assembleRelease bundleRelease
+   ```
+4. The new APK is created at `android/app/build/outputs/apk/release/app-release.apk`
+   and the Play Store bundle at `android/app/build/outputs/bundle/release/app-release.aab`
+5. Install it over the old app. **Never uninstall first**, because that deletes the records

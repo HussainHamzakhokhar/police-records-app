@@ -1,0 +1,67 @@
+import { useEffect, useState } from 'react';
+import { Pencil, Printer, Trash2 } from 'lucide-react';
+import { useLang } from '../i18n';
+import { Section, KV, ConfirmDialog } from '../components/ui';
+import { getMisaal, deleteMisaal } from '../db/misaalRepo';
+import { isoToDisplay, recNo, stamp } from '../utils/format';
+import { misaalSheet } from '../print/templates';
+import { PoliceNative } from '../native/policeNative';
+
+export default function MisaalView({ id, nav, notify }) {
+  const { t, lang } = useLang();
+  const [rec, setRec] = useState(null);
+  const [confirmDel, setConfirmDel] = useState(false);
+  useEffect(() => { getMisaal(id).then(setRec); }, [id]);
+  if (!rec) return <p className="p-6 text-center text-slate-500">{t('loading')}</p>;
+  const m = rec.movements;
+  const d = isoToDisplay;
+  const yn = (v) => (v ? t('yes') : t('no'));
+
+  return (
+    <div className="space-y-3 p-3 pb-28">
+      <div className="card bg-navy-900 text-white">
+        <div className="text-sm text-sky-200">{t('internalNo')} <span dir="ltr">{recNo('MSL', rec.id)}</span></div>
+        <div className="text-2xl font-black" dir="auto">{t('misaalNumberShort')}: {rec.misaal_number || '—'}</div>
+        <div className="mt-1 text-sm text-sky-100">{t('createdAt')}: <span dir="ltr">{stamp(rec.created_at)}</span> · {t('updatedAt')}: <span dir="ltr">{stamp(rec.updated_at)}</span></div>
+      </div>
+      <Section title={t('misaalBasic')}>
+        <KV label={t('policeStation')} value={rec.police_station} />
+        <KV label={t('misaalNumber')} value={rec.misaal_number} />
+        <KV label={t('muqadmaNumber')} value={rec.muqadma_number} />
+        <KV label={t('recordDate')} value={d(rec.record_date)} />
+        <KV label={t('subject')} value={rec.subject} />
+        <KV label={t('remarks')} value={rec.remarks} />
+      </Section>
+      <Section title={t('tafteeshi')}>
+        <KV label={t('tafteeshiCheck')} value={yn(m.tafteeshi_status)} />
+        <KV label={t('tafteeshiDate')} value={d(m.tafteeshi_date)} />
+        <KV label={t('remarks')} value={m.tafteeshi_remarks} />
+      </Section>
+      <Section title={t('afsaran')}>
+        <KV label={t('afsaranCheck')} value={yn(m.afsaran_bala_status)} />
+        <KV label={t('sentDate')} value={d(m.afsaran_bala_date)} />
+        <KV label={t('remarks')} value={m.afsaran_bala_remarks} />
+      </Section>
+      <Section title={t('adalat')}>
+        <KV label={t('adalatCheck')} value={yn(m.court_status)} />
+        <KV label={t('courtDate')} value={d(m.court_date)} />
+        <KV label={t('courtName')} value={m.court_name} />
+        <KV label={t('remarks')} value={m.court_remarks} />
+      </Section>
+      <Section title={t('prosecutionMein')}>
+        <KV label={t('prosecutionCheck')} value={yn(m.prosecution_status)} />
+        <KV label={t('sentDate')} value={d(m.prosecution_date)} />
+        <KV label={t('remarks')} value={m.prosecution_remarks} />
+      </Section>
+      <button className="btn-ghost !text-red-600" onClick={() => setConfirmDel(true)}><Trash2 size={18} /> {t('deleteRecord')}</button>
+
+      <div className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-2 gap-3 border-t border-slate-200 bg-white/95 p-3 backdrop-blur safe-bottom">
+        <button className="btn-secondary" onClick={() => nav.push('misaalEdit', { id })}><Pencil size={20} />{t('edit')}</button>
+        <button className="btn-primary" onClick={() => PoliceNative.printHtml({ html: misaalSheet(rec, t, lang), jobName: `Misaal_${rec.misaal_number || id}` })}><Printer size={20} />{t('print')}</button>
+      </div>
+      <ConfirmDialog open={confirmDel} danger title={t('deleteRecord')} body={t('deleteConfirm')} confirmLabel={t('deleteRecord')} cancelLabel={t('cancel')}
+        onCancel={() => setConfirmDel(false)}
+        onConfirm={async () => { await deleteMisaal(id); setConfirmDel(false); notify(t('deleted')); nav.back(); }} />
+    </div>
+  );
+}

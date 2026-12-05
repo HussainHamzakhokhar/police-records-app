@@ -1,0 +1,8 @@
+node_modules/
+dist/
+signing/
+android/app/build/
+android/build/
+android/.gradle/
+*.apk
+build.log

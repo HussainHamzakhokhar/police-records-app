@@ -1,0 +1,49 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@font-face {
+  font-family: 'Noto Nastaliq Urdu';
+  src: url('/fonts/nastaliq.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Noto Nastaliq Urdu';
+  src: url('/fonts/nastaliq-bold.woff2') format('woff2');
+  font-weight: 600 900;
+  font-display: swap;
+}
+
+html { -webkit-tap-highlight-color: transparent; }
+body {
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  background: #f8fafc;
+  color: #0b1f3a;
+  overscroll-behavior-y: none;
+}
+/* Urdu mode: Nastaliq needs extra line height */
+html[lang='ur'] body { font-family: 'Noto Nastaliq Urdu', system-ui, sans-serif; line-height: 2; }
+html[lang='ur'] input, html[lang='ur'] textarea, html[lang='ur'] select, html[lang='ur'] button { font-family: inherit; }
+.font-urdu { font-family: 'Noto Nastaliq Urdu', sans-serif; line-height: 1.8; }
+
+.safe-top { padding-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); }
+.safe-bottom { padding-bottom: calc(0.75rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); }
+main, .pb-safe { padding-bottom: var(--safe-area-inset-bottom, 0px); }
+
+@layer components {
+  .card { @apply rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70; }
+  .field-label { @apply mb-1 block text-sm font-semibold text-slate-600; }
+  .field-input { @apply w-full rounded-xl border-2 border-slate-200 bg-white px-3 py-3 text-base text-navy-900 outline-none focus:border-sky-500; }
+  .btn-primary { @apply inline-flex items-center justify-center gap-2 rounded-xl bg-navy-900 px-5 py-3.5 text-base font-bold text-white shadow-md active:bg-navy-800 disabled:opacity-60; }
+  .btn-secondary { @apply inline-flex items-center justify-center gap-2 rounded-xl border-2 border-navy-900/15 bg-white px-5 py-3.5 text-base font-bold text-navy-900 active:bg-sky-50 disabled:opacity-60; }
+  .btn-danger { @apply inline-flex items-center justify-center gap-2 rounded-xl bg-red-600 px-5 py-3.5 text-base font-bold text-white active:bg-red-700; }
+  .btn-ghost { @apply inline-flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-sky-300 py-3 font-bold text-sky-700 active:bg-sky-50; }
+  .icon-btn { @apply grid h-10 w-10 place-items-center rounded-full active:bg-white/15; }
+  .act-btn { @apply flex items-center justify-center gap-1.5 py-3 text-sm font-bold text-navy-800 active:bg-sky-50; }
+  .home-card { @apply flex w-full items-center gap-4 rounded-3xl bg-white p-5 shadow-lg ring-1 ring-slate-200 active:scale-[0.99] transition; }
+}
+
+/* Nastaliq is tall: relax tight line-heights in Urdu mode */
+html[lang='ur'] .leading-snug, html[lang='ur'] .leading-tight { line-height: 1.95; }
+html[lang='ur'] .field-input { line-height: 2; padding-top: 0.5rem; padding-bottom: 0.5rem; }
