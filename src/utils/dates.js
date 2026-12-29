@@ -78,3 +78,40 @@ export function assertDates(fields, max = today()) {
     if (!r.ok) throw new DateValidationError(field, value, r.reason);
   }
 }
+
+// ---------- quick typing ----------
+const MONTHS = [['January', 'جنوری'], ['February', 'فروری'], ['March', 'مارچ'], ['April', 'اپریل'], ['May', 'مئی'], ['June', 'جون'], ['July', 'جولائی'], ['August', 'اگست'], ['September', 'ستمبر'], ['October', 'اکتوبر'], ['November', 'نومبر'], ['December', 'دسمبر']];
+const DAYS = [['Sunday', 'اتوار'], ['Monday', 'پیر'], ['Tuesday', 'منگل'], ['Wednesday', 'بدھ'], ['Thursday', 'جمعرات'], ['Friday', 'جمعہ'], ['Saturday', 'ہفتہ']];
+export function longDate(iso, lang = 'en') {
+  if (!isRealIso(iso)) return '';
+  const [y, m, d] = iso.split('-').map(Number);
+  const i = lang === 'ur' ? 1 : 0;
+  return `${DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()][i]}${i ? '،' : ','} ${d} ${MONTHS[m - 1][i]} ${y}`;
+}
+
+// Understands short forms: "5" (this month), "5-1", "0501", "5/1/26", "050126", "05012026".
+// When the month or year is left out, the closest matching date is used, never one later than max.
+// Returns { ok, iso } or { ok: false, reason }.
+export function expandDate(text, max = today(), now = today()) {
+  let p = String(text ?? '').trim().split(/\D+/).filter(Boolean);
+  if (p.length === 1 && p[0].length > 2) {
+    const s = p[0];
+    if (![4, 6, 8].includes(s.length)) return { ok: false, reason: 'format' };
+    p = [s.slice(0, 2), s.slice(2, 4), s.slice(4)].filter(Boolean);
+  }
+  if (!p.length || p.length > 3 || p[0].length > 2 || (p[1] && p[1].length > 2)) return { ok: false, reason: 'format' };
+  const d = Number(p[0]);
+  if (p.length === 3) {
+    if (p[2].length !== 2 && p[2].length !== 4) return { ok: false, reason: 'format' };
+    return parseTypedDate(`${d}-${Number(p[1])}-${p[2].length === 2 ? `20${p[2]}` : p[2]}`, max);
+  }
+  const [ny, nm] = now.split('-').map(Number);
+  const list = [];
+  if (p.length === 2) for (const y of [ny - 1, ny, ny + 1]) list.push(`${y}-${pad(Number(p[1]))}-${pad(d)}`);
+  else for (const k of [-1, 0, 1]) { const t = new Date(Date.UTC(ny, nm - 1 + k, 1)); list.push(`${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(d)}`); }
+  const real = list.filter(isRealIso);
+  if (!real.length) return { ok: false, reason: 'invalid' };
+  const gap = (iso) => Math.abs(new Date(iso) - new Date(now));
+  const best = real.filter((iso) => iso <= max).sort((a, b) => gap(a) - gap(b))[0];
+  return best ? { ok: true, iso: best } : { ok: false, reason: 'future' };
+}

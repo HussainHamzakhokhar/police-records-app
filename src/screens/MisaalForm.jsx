@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { FolderOpen, UserSearch, Building2, Landmark, Scale, Save, CheckCircle2, ScanLine } from 'lucide-react';
 import { useLang } from '../i18n';
-import { Section, TextField, DateField, CheckRow } from '../components/ui';
+import { Section, TextField, DateField, CheckRow, CheckDialog } from '../components/ui';
 import { dateMessage } from '../utils/dates';
+import { misaalWarnings } from '../utils/checks';
 import { emptyMisaal, saveMisaal, getMisaal, misaalToForm } from '../db/misaalRepo';
 import { recNo } from '../utils/format';
 import { getSetting, setSetting } from '../db/settingsRepo';
@@ -10,6 +11,7 @@ import { getSetting, setSetting } from '../db/settingsRepo';
 export default function MisaalForm({ editId, nav, notify, onDone }) {
   const { t, lang } = useLang();
   const [f, setF] = useState(emptyMisaal());
+  const [toCheck, setToCheck] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(null);
   const [loading, setLoading] = useState(!!editId);
@@ -29,8 +31,10 @@ export default function MisaalForm({ editId, nav, notify, onDone }) {
   const setM = (k) => (v) => setF((p) => ({ ...p, movements: { ...p.movements, [k]: v } }));
   const m = f.movements;
 
-  async function onSave() {
+  async function onSave(checked = false) {
     if (!f.misaal_number.trim() && !f.muqadma_number.trim()) { notify(t('needMisaal'), true); return; }
+    const found = checked === true ? [] : misaalWarnings(f);
+    if (found.length) { setToCheck(found); return; }
     setSaving(true);
     try {
       const id = await saveMisaal(f, editId || null);
@@ -108,6 +112,7 @@ export default function MisaalForm({ editId, nav, notify, onDone }) {
           <Save size={22} /> {saving ? t('saving') : editId ? t('updateRecord') : t('saveRecord')}
         </button>
       </div>
+      <CheckDialog items={toCheck} onFix={() => setToCheck(null)} onSave={() => { setToCheck(null); onSave(true); }} />
     </div>
   );
 }

@@ -41,7 +41,7 @@ export default function MisaalView({ id, nav, notify }) {
         <KV label={t('remarks')} value={rec.remarks} />
       </Section>
       {rec.fir && (
-        <CourtSection owner="fir" people={rec.firCourt} reload={load} notify={notify} title={`${t('courtTitle')} — ${t('fromFir')} ${rec.fir.fir_number}`} />
+        <CourtSection owner="fir" people={rec.firCourt} firDate={rec.fir.fir_date} reload={load} notify={notify} title={`${t('courtTitle')} — ${t('fromFir')} ${rec.fir.fir_number}`} />
       )}
       {rec.fir && <button className="btn-secondary w-full" onClick={() => nav.push('firView', { id: rec.fir.id })}>{t('openFir')} {rec.fir.fir_number}</button>}
       {(!rec.fir || rec.court.length > 0) && <CourtSection owner="misaal" recordId={id} people={rec.court} reload={load} notify={notify} note={rec.fir ? null : t('misaalAccusedNote')} />}

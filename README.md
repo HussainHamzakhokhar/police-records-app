@@ -78,8 +78,13 @@ court entries, and quick actions. Tap a number to open that list. The bottom bar
   Tafteeshi Ke Pass, Afsaran-e-Bala Ke Pass, Adalat Mein, and Prosecution Branch Mein. Each status has its own date and remarks.
 - Search by Misaal No., Muqadma No., Police Station, date, or any of the four statuses.
 
-**Dates:** type them as DD-MM-YYYY (the dashes are added for you), or tap the calendar button.
-The app never fills in today's date by itself.
+**Dates:** type DD-MM-YYYY (dashes are added for you), or any short form: `5-1`, `5/1/26`, `050126`. Urdu digits work too.
+If the year is left out, the closest matching date is used. The full date with its weekday is shown underneath, so you can check it.
+There are also **Today** / **Yesterday** buttons (+1, +7, +14 days for the next production date) and a calendar.
+The app never fills in a date by itself.
+
+**Checks before saving:** the app lists unusual values, such as a CNIC without 13 digits, an incomplete phone number, an occurrence date
+after the FIR date, the same accused twice, or physical remand of more than 15 days in total. You can go back and fix them, or save as it is.
 
 **Print / PDF:** opens Android's print screen. Pick a printer, or choose **Save as PDF**. This works offline.
 

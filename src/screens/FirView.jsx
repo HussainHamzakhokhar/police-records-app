@@ -80,7 +80,7 @@ export default function FirView({ id, nav, notify }) {
           <p className="whitespace-pre-wrap font-urdu text-[15px]" dir="auto">{fir.incident_description}</p>
         </Section>
       )}
-      <CourtSection owner="fir" recordId={id} people={fir.court} reload={load} notify={notify} />
+      <CourtSection owner="fir" recordId={id} people={fir.court} firDate={fir.fir_date} reload={load} notify={notify} />
       <Section title={t('invStatus')}>
         <KV label={t('invStatus')} value={L.inv(fir.investigation_status)} />
         {fir.investigation_status === 'completed' && <KV label={t('completionDate')} value={d(fir.completion_date)} />}

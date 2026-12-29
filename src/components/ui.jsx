@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CalendarDays, Check, Languages, X, Home } from 'lucide-react';
 import { useLang } from '../i18n';
 import { isoToDisplay, maskDate } from '../utils/format';
-import { ANY_DATE, checkStoredDate, dateMessage, parseTypedDate, today } from '../utils/dates';
+import { ANY_DATE, addDays, checkStoredDate, dateMessage, expandDate, longDate, today } from '../utils/dates';
 
 export function TopBar({ title, onBack, onHome, right }) {
   const { t, lang, setLang } = useLang();
@@ -71,8 +71,12 @@ export function Section({ title, icon, children, tone = 'default', step }) {
 const FLAG_BORDER = { low: '!border-amber-400 !bg-amber-50', missing: '!border-red-300 !bg-red-50', ok: '!border-emerald-300' };
 const HINT_TONE = { low: 'text-amber-700', missing: 'text-red-600', ok: 'text-emerald-700' };
 
-export function TextField({ label, value, onChange, type = 'text', inputMode, multiline, rows, placeholder, dir, flag, hint, testId }) {
+export function TextField({ label, value, onChange, type = 'text', inputMode, multiline, rows, placeholder, dir, flag, hint, testId, format, check }) {
   const C = multiline ? 'textarea' : 'input';
+  const { t } = useLang();
+  const [focused, setFocused] = useState(false);
+  const before = useRef(null);
+  const problem = !focused && check ? check(value) : null;
   return (
     <label className="block">
       <span className="field-label">{label}</span>
@@ -86,7 +90,13 @@ export function TextField({ label, value, onChange, type = 'text', inputMode, mu
         placeholder={placeholder}
         dir={dir || 'auto'}
         onChange={(e) => onChange(e.target.value)}
+        onFocus={check || format ? () => { before.current = value; setFocused(true); } : undefined}
+        onBlur={check || format ? () => {
+          setFocused(false);
+          if (format && value && value !== before.current && format(value) !== value) onChange(format(value));
+        } : undefined}
       />
+      {problem && <span className="mt-1 block text-xs font-semibold text-amber-700" role="status">{t(problem)}</span>}
       {hint && <span className={`mt-1 block text-xs font-semibold ${HINT_TONE[flag] || HINT_TONE.ok}`}>{hint}</span>}
     </label>
   );
@@ -94,22 +104,30 @@ export function TextField({ label, value, onChange, type = 'text', inputMode, mu
 
 // Manual typing (DD-MM-YYYY) AND a calendar picker. Never pre-fills today's date.
 // Future dates are refused. A wrong date stays visible (in red) until it is corrected.
-export function DateField({ label, value, onChange, flag, hint, allowFuture }) {
+export function DateField({ label, value, onChange, flag, hint, allowFuture, from }) {
   const max = allowFuture ? ANY_DATE : today();
   const { t, lang } = useLang();
   const [text, setText] = useState(isoToDisplay(value));
   const pickerRef = useRef(null);
+  const [used, setUsed] = useState(false); // once opened, the line below keeps its height so that nothing jumps
   useEffect(() => {
     setText(isoToDisplay(value));
   }, [value]);
 
   const commit = (txt) => {
     if (!txt) { onChange(''); return; }
-    const r = parseTypedDate(txt, max);
+    const r = expandDate(txt, max);
     onChange(r.ok ? r.iso : txt);
+    if (r.ok) setText(isoToDisplay(r.iso));
   };
   const check = checkStoredDate(value, max);
   const error = check.ok ? null : dateMessage(check.reason, lang);
+  // what the typed text will be understood as, shown before it is saved
+  const typed = text && text !== isoToDisplay(value) ? expandDate(text, max) : null;
+  const meant = typed ? (typed.ok ? typed.iso : null) : (check.ok && value) || null;
+  const now = today();
+  const base = from && checkStoredDate(from, ANY_DATE).ok ? from : now;
+  const quick = from !== undefined ? [1, 7, 14].map((n) => [`+${n} ${t(n === 1 ? 'day' : 'days')}`, addDays(base, n)]) : [[t('today'), now], [t('yesterday'), addDays(now, -1)]];
   const openPicker = () => {
     const el = pickerRef.current;
     if (!el) return;
@@ -126,12 +144,13 @@ export function DateField({ label, value, onChange, flag, hint, allowFuture }) {
           placeholder={t('datePlaceholder')}
           value={text}
           onChange={(e) => {
-            const v = maskDate(e.target.value);
+            const v = maskDate(e.target.value, text);
             setText(v);
             if (v.length === 10) commit(v);
             else if (v === '') commit('');
           }}
-          onFocus={(e) => e.target.select()}
+          onKeyDown={(e) => { if (e.key === 'Enter') commit(text); }}
+          onFocus={(e) => { setUsed(true); e.target.select(); }}
           onBlur={() => { if (text !== isoToDisplay(value)) commit(text); }}
         />
         {text && (
@@ -152,6 +171,13 @@ export function DateField({ label, value, onChange, flag, hint, allowFuture }) {
           />
         </button>
       </div>
+      {!error && (used || value) && (
+        <div className="mt-1 flex min-h-[34px] flex-wrap items-center gap-2 text-sm" data-testid="date-help">
+          {meant ? <span className="font-semibold text-emerald-700"><bdi>{longDate(meant, lang)}</bdi></span>
+            : text ? <span className="text-slate-500">{t('dateShort')}</span>
+              : quick.map(([label, iso]) => <button key={label} type="button" className="chip" onClick={() => onChange(iso)}>{label}</button>)}
+        </div>
+      )}
       {error && <p className="mt-1 text-sm font-semibold text-red-600" role="alert">{error} (DD-MM-YYYY)</p>}
       {!error && hint && <span className={`mt-1 block text-xs font-semibold ${HINT_TONE[flag] || HINT_TONE.ok}`}>{hint}</span>}
     </div>
@@ -248,5 +274,14 @@ export function KV({ label, value }) {
       <span className="text-sm text-slate-500">{label}</span>
       <span className={`text-end text-[15px] font-semibold ${empty ? 'text-slate-300' : 'text-navy-900'}`}>{empty ? t('dash') : value}</span>
     </div>
+  );
+}
+
+// Unusual values found before saving. The user can go back or save them as they are.
+export function CheckDialog({ items, onFix, onSave }) {
+  const { t } = useLang();
+  return (
+    <ConfirmDialog open={!!items?.length} title={t('chkTitle')} cancelLabel={t('chkFix')} confirmLabel={t('chkSave')} onCancel={onFix} onConfirm={onSave}
+      body={<ul className="max-h-[50vh] space-y-2 overflow-y-auto" data-testid="check-list">{(items || []).map((x, i) => <li key={i} className="rounded-xl bg-amber-50 px-3 py-2 text-amber-900">{t(x.msg)}{x.who ? <b className="block"><bdi>{x.who}</bdi></b> : null}</li>)}</ul>} />
   );
 }

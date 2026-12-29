@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, CheckCircle2, ChevronDown, CloudUpload, FileText, Image as ImageIcon, Maximize, Plus, RotateCcw, RotateCw, Save, ScanLine, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react';
 import { useLang } from '../i18n';
-import { Section, TextField, DateField, CheckRow, ConfirmDialog } from '../components/ui';
+import { Section, TextField, DateField, CheckDialog, CheckRow, ConfirmDialog } from '../components/ui';
 import CropCanvas from '../components/CropCanvas';
 import { emptyFir, saveFir, findDuplicateFir } from '../db/firRepo';
 import { emptyMisaal, saveMisaal } from '../db/misaalRepo';
@@ -10,6 +10,7 @@ import { isNative } from '../db/database';
 import { PoliceNative } from '../native/policeNative';
 import { checkStoredDate, dateMessage, today } from '../utils/dates';
 import { recNo } from '../utils/format';
+import { cnicProblem, firWarnings, formatCnic, formatPhone, formatTime, misaalWarnings, phoneProblem, timeProblem } from '../utils/checks';
 import { cleanPage, findPage, fullQuad, loadImage, quadIsValid, rotate, straighten } from '../ocr/image';
 import { LANGUAGES, readOffline } from '../ocr/offline';
 import { onlineConfig, readOnline } from '../ocr/online';
@@ -42,6 +43,7 @@ export default function Scan({ kind = 'fir', nav, notify }) {
   const [saving, setSaving] = useState(false);
   const [savedId, setSavedId] = useState(null);
   const [dupId, setDupId] = useState(null);
+  const [unusual, setUnusual] = useState(null);
   const [online, setOnline] = useState(null); // { url } when a server is connected
   const [askConsent, setAskConsent] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -134,11 +136,13 @@ export default function Scan({ kind = 'fir', nav, notify }) {
     setForm((f) => ({ ...f, accused: fn(f.accused) }));
   };
 
-  async function save(allowDuplicate = false) {
+  async function save(allowDuplicate = false, checked = false) {
     const rec = JSON.parse(JSON.stringify(form));
     if (isFir ? !rec.fir_number.trim() && !rec.complainant_name.trim() : !rec.misaal_number.trim() && !rec.muqadma_number.trim()) {
       notify(t(isFir ? 'needSomething' : 'needMisaal'), true); return;
     }
+    const found = checked ? [] : isFir ? firWarnings(rec) : misaalWarnings(rec);
+    if (found.length) { setUnusual(found); return; }
     if (keepRaw && reading.text) {
       const raw = `--- ${t('scanRawText')} ---\n${reading.text.trim()}`;
       if (isFir) rec.workflow.remarks = [rec.workflow.remarks, raw].filter(Boolean).join('\n\n');
@@ -231,17 +235,17 @@ export default function Scan({ kind = 'fir', nav, notify }) {
                 {text('dafa_muqadma', 'dafaMuqadma', { placeholder: t('dafaPlaceholder') })}
               </div>
               {date('fir_date', 'firDate')}
-              {text('fir_time', 'firTime', { dir: 'ltr' })}
+              {text('fir_time', 'firTime', { dir: 'ltr', format: formatTime, check: timeProblem })}
               {date('occurrence_date', 'occurrenceDate')}
-              {text('occurrence_time', 'occurrenceTime', { dir: 'ltr' })}
+              {text('occurrence_time', 'occurrenceTime', { dir: 'ltr', format: formatTime, check: timeProblem })}
               {text('occurrence_place', 'occurrencePlace', { multiline: true })}
             </Section>
             <Section title={t('complainant')}>
               {text('complainant_name', 'complainantName')}
               {text('complainant_father_name', 'fatherName')}
               {text('complainant_address', 'address', { multiline: true })}
-              {text('complainant_phone', 'contact', { type: 'tel', inputMode: 'tel', dir: 'ltr' })}
-              {text('complainant_cnic', 'cnic', { inputMode: 'numeric', dir: 'ltr' })}
+              {text('complainant_phone', 'contact', { type: 'tel', inputMode: 'tel', dir: 'ltr', format: formatPhone, check: phoneProblem })}
+              {text('complainant_cnic', 'cnic', { inputMode: 'numeric', dir: 'ltr', format: formatCnic, check: cnicProblem })}
             </Section>
             <Section title={t('accusedDetails')}>
               {form.accused.map((a, i) => (
@@ -250,7 +254,7 @@ export default function Scan({ kind = 'fir', nav, notify }) {
                     <b className="text-navy-800">{t('accused')} {i + 1}</b>
                     {form.accused.length > 1 && <button className="flex items-center gap-1 text-sm font-semibold text-red-600" onClick={() => editAccusedList((l) => l.filter((_, n) => n !== i))}><Trash2 size={16} />{t('remove')}</button>}
                   </div>
-                  {[['accused_name', 'accusedName'], ['father_name', 'accusedFather'], ['address', 'accusedAddress', { multiline: true }], ['phone', 'accusedContact', { type: 'tel', inputMode: 'tel', dir: 'ltr' }]].map(([k, label, extra]) => (
+                  {[['accused_name', 'accusedName'], ['father_name', 'accusedFather'], ['address', 'accusedAddress', { multiline: true }], ['phone', 'accusedContact', { type: 'tel', inputMode: 'tel', dir: 'ltr', format: formatPhone, check: phoneProblem }]].map(([k, label, extra]) => (
                     <TextField key={k} label={t(label)} value={a[k]} onChange={setAccused(i, k)} {...forField(`accused.${i}.${k}`, a[k], k)} {...extra} />
                   ))}
                 </div>
@@ -285,7 +289,8 @@ export default function Scan({ kind = 'fir', nav, notify }) {
           <button className="btn-primary" disabled={saving || badDate || !checked} onClick={() => save()} data-testid="scan-confirm"><Save size={20} />{t(saving ? 'saving' : 'scanConfirm')}</button>
         </div>
 
-        <ConfirmDialog open={!!dupId} title={t('dupTitle')} body={t('dupBody')} confirmLabel={t('dupSave')} cancelLabel={t('cancel')} onCancel={() => setDupId(null)} onConfirm={() => { setDupId(null); save(true); }} />
+        <ConfirmDialog open={!!dupId} title={t('dupTitle')} body={t('dupBody')} confirmLabel={t('dupSave')} cancelLabel={t('cancel')} onCancel={() => setDupId(null)} onConfirm={() => { setDupId(null); save(true, true); }} />
+        <CheckDialog items={unusual} onFix={() => setUnusual(null)} onSave={() => { setUnusual(null); save(false, true); }} />
         {askConsent && (
           <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/50 p-3 sm:items-center" data-testid="online-consent">
             <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">

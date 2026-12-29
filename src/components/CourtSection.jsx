@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react';
 import { CalendarClock, Gavel, ImagePlus, Paperclip, Pencil, Plus, Save, X, XCircle } from 'lucide-react';
 import { useLang } from '../i18n';
-import { Badge, CheckRow, ChoiceCards, DateField, Section, TextField } from './ui';
+import { Badge, CheckDialog, CheckRow, ChoiceCards, DateField, Section, TextField } from './ui';
 import { addMisaalAccused, addProceedings, cancelProceeding, emptyProceeding, getAttachment, updateProceeding } from '../db/courtRepo';
 import { isAdmin } from '../db/session';
 import { TYPES } from '../court/status';
 import { addDays, dateMessage } from '../utils/dates';
+import { courtWarnings } from '../utils/checks';
 import { isoToDisplay as d, stamp } from '../utils/format';
 import { loadImage } from '../ocr/image';
 
@@ -52,12 +53,13 @@ function Overlay({ title, onClose, children, footer }) {
   );
 }
 
-function ProceedingForm({ owner, people, start, entry, onClose, onSaved, notify }) {
+function ProceedingForm({ owner, people, start, entry, firDate, onClose, onSaved, notify }) {
   const { t, lang } = useLang();
   const [p, setP] = useState(() => (entry ? Object.fromEntries(Object.keys(emptyProceeding()).map((k) => [k, entry[k] ?? ''])) : emptyProceeding()));
   const [who, setWho] = useState(start ? [start] : people.length === 1 ? [people[0].id] : []);
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [toCheck, setToCheck] = useState(null);
   const input = useRef(null);
   const set = (k) => (v) => setP((o) => {
     const n = { ...o, [k]: v };
@@ -66,7 +68,10 @@ function ProceedingForm({ owner, people, start, entry, onClose, onSaved, notify 
     return n;
   });
   const remand = p.type === 'physical' || p.type === 'judicial';
-  async function save() {
+  async function save(checked) {
+    const chosen = people.filter((a) => (entry ? a.entries.some((e) => e.id === entry.id) : who.includes(a.id)));
+    const found = checked === true ? [] : courtWarnings(p, chosen, firDate, entry?.id);
+    if (found.length) { setToCheck(found); return; }
     setBusy(true);
     try {
       if (entry) await updateProceeding(entry.id, p, file);
@@ -90,9 +95,9 @@ function ProceedingForm({ owner, people, start, entry, onClose, onSaved, notify 
       {remand && <>
         <TextField label={t('duration')} value={String(p.duration_days ?? '')} onChange={(v) => set('duration_days')(v.replace(/\D/g, '').slice(0, 3))} inputMode="numeric" dir="ltr" testId="court-days" />
         <DateField label={t(p.type === 'physical' ? 'remandStartDate' : 'custodyStart')} value={p.start_date} onChange={set('start_date')} />
-        <DateField label={t('remandEndDate')} value={p.end_date} onChange={set('end_date')} allowFuture />
+        <DateField label={t('remandEndDate')} value={p.end_date} onChange={set('end_date')} allowFuture from={p.start_date || p.order_date} />
       </>}
-      {p.type !== 'discharge' && <DateField label={t('nextDate')} value={p.next_date} onChange={set('next_date')} allowFuture />}
+      {p.type !== 'discharge' && <DateField label={t('nextDate')} value={p.next_date} onChange={set('next_date')} allowFuture from={p.order_date} />}
       <TextField label={t('orderDetails')} value={p.order_details} onChange={set('order_details')} multiline />
       <TextField label={t({ physical: 'invRemarks', discharge: 'dischargeReason' }[p.type] || 'remarks')} value={p.remarks} onChange={set('remarks')} multiline />
       <button className="btn-ghost" onClick={() => input.current?.click()}><ImagePlus size={18} />{file ? `${t('attached')}: ${file.name}` : t('attachOrder')}</button>
@@ -100,6 +105,7 @@ function ProceedingForm({ owner, people, start, entry, onClose, onSaved, notify 
         const f = e.target.files?.[0]; e.target.value = '';
         if (f) try { setFile(await shrink(f)); } catch (err) { notify(errorText(err, t, lang), true); }
       }} />
+      <CheckDialog items={toCheck} onFix={() => setToCheck(null)} onSave={() => { setToCheck(null); save(true); }} />
     </Overlay>
   );
 }
@@ -130,7 +136,7 @@ function Entry({ e, onEdit, onCancel, onView }) {
 }
 
 // The court history of every accused in one FIR or Misaal record.
-export default function CourtSection({ owner = 'fir', recordId, people, reload, notify, note, title }) {
+export default function CourtSection({ owner = 'fir', recordId, people, reload, notify, note, title, firDate }) {
   const { t, lang } = useLang();
   const [form, setForm] = useState(null); // { start } or { entry }
   const [cancelling, setCancelling] = useState(null);
@@ -165,7 +171,7 @@ export default function CourtSection({ owner = 'fir', recordId, people, reload, 
           </div>
         )}
       </div>
-      {form && <ProceedingForm owner={owner} people={people} {...form} notify={notify} onClose={() => setForm(null)} onSaved={() => { setForm(null); reload(); }} />}
+      {form && <ProceedingForm owner={owner} people={people} firDate={firDate} {...form} notify={notify} onClose={() => setForm(null)} onSaved={() => { setForm(null); reload(); }} />}
       {cancelling && (
         <Overlay title={t('cancelEntry')} onClose={() => setCancelling(null)}
           footer={<div className="grid grid-cols-2 gap-3"><button className="btn-secondary" onClick={() => setCancelling(null)}>{t('keep')}</button><button className="btn-danger" data-testid="court-cancel" onClick={() => guard(async () => { await cancelProceeding(cancelling.id, reason); setCancelling(null); reload(); })}>{t('cancelEntry')}</button></div>}>
