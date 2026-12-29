@@ -132,6 +132,8 @@ Phones do **not** sync with each other. Each phone has its own separate database
 
 ## 5. For developers
 
+**Want to change something or add a feature? Start with [DEVELOPMENT.md](DEVELOPMENT.md).**
+
 **Stack:** React 18 + Vite + Tailwind CSS 3, Capacitor 8, `@capacitor-community/sqlite` 8.1, and a small native
 plugin (`PoliceNativePlugin.java`) for the Android file picker, database file copy, and printing.
 
@@ -160,7 +162,7 @@ signing/                release key — DO NOT LOSE, DO NOT SHARE
 
 **Database:** `police_records`. On the phone it is stored at
 `/data/data/pk.policerecords.app/databases/police_recordsSQLite.db` (the SQLite plugin adds the `SQLite.db` ending).
-Tables: `fir_records`, `fir_accused`, `fir_complainants` (extra complainants), `fir_workflow`, `misaal_records`,
+Main tables: `fir_records`, `fir_accused`, `fir_complainants` (extra complainants), `fir_workflow`, `misaal_records`,
 `misaal_movements`, `app_settings`, `users`, `misaal_accused`, `court_proceedings`, `court_attachments`, `audit_log`. Foreign keys are on, related rows are saved in a single transaction,
 every query is parameterized, and the most-searched columns are indexed. See `src/db/schema.js`.
 
