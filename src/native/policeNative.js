@@ -22,6 +22,21 @@ const web = {
     setTimeout(() => w.print(), 600);
     return {};
   },
+  async generatePdf({ html, filename }) { web.lastHtml = html; return { name: filename, title: filename, web: true }; },
+  async viewPdf() {
+    const w = window.open('', '_blank');
+    w.document.write(web.lastHtml);
+    w.document.close();
+    return {};
+  },
+  async sharePdf() { throw new Error('Sharing works in the Android app only.'); },
+  async pdfPage() { throw new Error('PDF files can be opened in the Android app only.'); },
+  async cleanTemp() { return {}; },
+  async clearScanTemp() { return {}; },
+  // In the browser the server key is kept for this tab only. On Android it is encrypted by the Keystore.
+  async secretSet({ key, value }) { sessionStorage.setItem(`secret_${key}`, value); return {}; },
+  async secretGet({ key }) { return { value: sessionStorage.getItem(`secret_${key}`) }; },
+  async secretDelete({ key }) { sessionStorage.removeItem(`secret_${key}`); return {}; },
   async autoBackup() { return { created: false }; },
   async listAutoBackups() { return { backups: [] }; },
   async saveDatabase() { throw new Error('Database backup works in the Android app only.'); },

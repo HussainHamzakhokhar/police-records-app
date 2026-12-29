@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Search, Eye, Pencil, Printer, FileSpreadsheet, SlidersHorizontal } from 'lucide-react';
+import { Search, Eye, Pencil, Printer, Share2, FileSpreadsheet, SlidersHorizontal } from 'lucide-react';
 import { useLang } from '../i18n';
 import { DateField, Badge } from '../components/ui';
 import { searchFir, getFir } from '../db/firRepo';
 import { makeLabels } from '../utils/labels';
 import { isoToDisplay, fileStamp, recNo } from '../utils/format';
-import { firSheet, toCsv } from '../print/templates';
+import { firSheet, toCsv, pdfName } from '../print/templates';
+import PdfSheet from '../components/PdfSheet';
 import { PoliceNative } from '../native/policeNative';
 
 const blank = { field: '', text: '', from: '', to: '', investigation: '', arrest: '', road: '' };
@@ -31,6 +32,7 @@ export default function FirSearch({ nav, notify }) {
   const [rows, setRows] = useState(null);
   const reqId = useRef(0);
   const [showFilters, setShowFilters] = useState(false);
+  const [pdfId, setPdfId] = useState(null);
   const set = (k) => (v) => setFlt((p) => ({ ...p, [k]: v }));
 
   const doSearch = async (f = flt) => {
@@ -54,9 +56,9 @@ export default function FirSearch({ nav, notify }) {
   };
 
   const exportCsv = async () => {
-    const headers = [t('internalNo'), t('policeStation'), t('firNumber'), t('firDate'), t('complainantName'), t('accused'), t('invStatus'), t('arrestStatus'),
+    const headers = [t('internalNo'), t('policeStation'), t('firNumber'), t('dafaMuqadma'), t('firDate'), t('complainantName'), t('accused'), t('invStatus'), t('arrestStatus'),
       t('report173Short'), t('frontDesk'), t('prosecution'), t('finalRoad')];
-    const data = rows.map((r) => [recNo('FIR', r.id), r.police_station, r.fir_number, isoToDisplay(r.fir_date), r.complainant_name, r.accused_names,
+    const data = rows.map((r) => [recNo('FIR', r.id), r.police_station, r.fir_number, r.dafa_muqadma, isoToDisplay(r.fir_date), r.complainant_name, r.accused_names,
       L.inv(r.investigation_status), L.arrest(r.arrest_status), L.cat173(r.report_173_category), L.done(r.front_desk_status),
       L.done(r.prosecution_status), L.road(r.final_road_status)]);
     try {
@@ -68,8 +70,8 @@ export default function FirSearch({ nav, notify }) {
   return (
     <div className="space-y-3 p-3 pb-10">
       <div className="card space-y-3">
-        <div className="grid grid-cols-3 gap-1.5">
-          {[['', t('all')], ['fir_number', t('byFirNo')], ['complainant', t('byComplainant')], ['accused', t('byAccused')], ['police_station', t('byStation')]].map(([v, l]) => (
+        <div className="grid grid-cols-4 gap-1.5">
+          {[['', t('all')], ['fir_number', t('byFirNo')], ['dafa', t('byDafa')], ['fir_dafa', t('byFirDafa')], ['complainant', t('byComplainant')], ['accused', t('byAccused')], ['police_station', t('byStation')]].map(([v, l]) => (
             <button key={v} onClick={() => set('field')(v)}
               className={`rounded-lg px-1 py-2 text-xs font-bold leading-tight ${flt.field === v ? 'bg-navy-900 text-white' : 'bg-sky-50 text-navy-800'}`}>{l}</button>
           ))}
@@ -117,6 +119,7 @@ export default function FirSearch({ nav, notify }) {
             <div>
               <div className="text-xs text-sky-200">{t('firNumber')}</div>
               <div className="text-lg font-black" dir="auto">{r.fir_number || '—'}</div>
+              {r.dafa_muqadma && <div className="text-sm font-bold text-sky-100" dir="auto">{t('byDafa')}: {r.dafa_muqadma}</div>}
             </div>
             <div className="text-end">
               <div className="text-xs text-sky-200">{t('firDate')}</div>
@@ -136,13 +139,18 @@ export default function FirSearch({ nav, notify }) {
               {r.final_road_status && <Badge tone={r.final_road_status === 'wapis' ? 'green' : 'amber'}>{L.road(r.final_road_status)}</Badge>}
             </div>
           </div>
-          <div className="grid grid-cols-3 border-t border-slate-100">
+          <div className="grid grid-cols-4 border-t border-slate-100">
             <button className="act-btn" onClick={() => nav.push('firView', { id: r.id })}><Eye size={18} />{t('view')}</button>
             <button className="act-btn border-x border-slate-100" onClick={() => nav.push('firEdit', { id: r.id })}><Pencil size={18} />{t('edit')}</button>
-            <button className="act-btn" onClick={() => print(r.id)}><Printer size={18} />{t('print')}</button>
+            <button className="act-btn" onClick={() => print(r.id)}><Printer size={18} />{t('printShort')}</button>
+            <button className="act-btn border-s border-slate-100 !text-emerald-700" onClick={() => setPdfId(r.id)}><Share2 size={18} />{t('pdf')}</button>
           </div>
         </article>
       ))}
+      {pdfId && (
+        <PdfSheet notify={notify} onClose={() => setPdfId(null)}
+          load={async () => { const x = await getFir(pdfId); return { html: firSheet(x, t, lang), filename: pdfName('FIR', x.fir_number, x.id) }; }} />
+      )}
     </div>
   );
 }

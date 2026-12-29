@@ -1,6 +1,28 @@
 package pk.policerecords.app;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.pdf.PdfDocument;
+import android.graphics.pdf.PdfRenderer;
+import android.os.Environment;
+import android.os.ParcelFileDescriptor;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
+import android.view.View;
+import androidx.core.content.FileProvider;
+import java.io.ByteArrayOutputStream;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
@@ -38,6 +60,8 @@ import java.util.Locale;
  * - backup:  copies the private SQLite file to a location the user picks (Android file picker)
  * - restore: user picks a .db file -> validated -> current DB saved as safety copy -> replaced
  * - autoBackup: one private copy per day, last 7 kept
+ * - PDF: draws a record sheet into a PDF file, then view / share when the user asks
+ * - secrets: the online reading key, encrypted by the Android Keystore
  * - print: renders an HTML record sheet with Android's print service (includes "Save as PDF")
  * No permissions are needed: the Storage Access Framework grants access per file.
  */
@@ -388,5 +412,291 @@ public class PoliceNativePlugin extends Plugin {
                 call.reject("Print failed: " + e.getMessage());
             }
         });
+    }
+
+    // ---------------- PDF files (made on the phone, shared only when the user chooses to) ----------------
+    private static final int PDF_WIDTH = 794;    // A4 at 96 dpi, the width the sheets are designed for
+    private static final int PDF_MARGIN = 48;
+    private static final int PDF_SLICE = 1027;   // sheet pixels per page; templates.js uses the same number
+    private WebView pdfView;
+
+    private File pdfDir() {
+        File d = new File(getContext().getCacheDir(), "pdf");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    private File pdfFile(String name) {
+        if (name == null || !name.matches("[A-Za-z0-9._-]{1,100}\\.pdf") || name.contains("..")) return null;
+        return new File(pdfDir(), name);
+    }
+
+    private static void clear(File dir) {
+        File[] files = dir.listFiles();
+        if (files != null) for (File f : files) f.delete();
+    }
+
+    @PluginMethod
+    public void generatePdf(PluginCall call) {
+        String html = call.getString("html", "");
+        File out = pdfFile(call.getString("filename"));
+        if (out == null) {
+            call.reject("Bad file name");
+            return;
+        }
+        Handler main = new Handler(Looper.getMainLooper());
+        main.post(() -> {
+            try {
+                int content = PDF_WIDTH - 2 * PDF_MARGIN;
+                WebView wv = new WebView(getActivity());
+                pdfView = wv;
+                wv.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+                wv.getSettings().setJavaScriptEnabled(true); // only the page-break script inside our own sheet
+                wv.getSettings().setBlockNetworkLoads(true);
+                wv.getSettings().setTextZoom(100);
+                wv.setInitialScale(100);
+                wv.setVerticalScrollBarEnabled(false);
+                wv.measure(View.MeasureSpec.makeMeasureSpec(content, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(PDF_SLICE, View.MeasureSpec.EXACTLY));
+                wv.layout(0, 0, content, PDF_SLICE);
+                long giveUp = System.currentTimeMillis() + 20000;
+                wv.loadDataWithBaseURL("file:///android_asset/public/", html, "text/html", "UTF-8", null);
+                Runnable[] poll = new Runnable[1];
+                poll[0] = () -> wv.evaluateJavascript("(window.__PDF_READY__===true?window.__PDF_HEIGHT__:-1)", v -> {
+                    double height = -1;
+                    try { height = Double.parseDouble(v); } catch (Exception ignored) {}
+                    if (height > 0) {
+                        int h = (int) Math.ceil(height);
+                        wv.measure(View.MeasureSpec.makeMeasureSpec(content, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+                        wv.layout(0, 0, content, h);
+                        main.postDelayed(() -> writePdf(call, wv, h, out), 250); // one more layout pass
+                    } else if (System.currentTimeMillis() > giveUp) {
+                        closePdfView();
+                        call.reject("The page did not finish loading");
+                    } else main.postDelayed(poll[0], 120);
+                });
+                main.postDelayed(poll[0], 200);
+            } catch (Exception e) {
+                closePdfView();
+                call.reject(e.getMessage());
+            }
+        });
+    }
+
+    private void closePdfView() {
+        if (pdfView != null) pdfView.destroy();
+        pdfView = null;
+    }
+
+    private void writePdf(PluginCall call, WebView wv, int height, File out) {
+        PdfDocument doc = new PdfDocument();
+        try {
+            float scale = 595f / PDF_WIDTH;
+            int pages = Math.max(1, (int) Math.ceil((height - 4) / (double) PDF_SLICE));
+            Paint small = new Paint(Paint.ANTI_ALIAS_FLAG);
+            small.setTextSize(8);
+            small.setTextAlign(Paint.Align.CENTER);
+            small.setColor(Color.DKGRAY);
+            for (int i = 0; i < pages; i++) {
+                PdfDocument.Page page = doc.startPage(new PdfDocument.PageInfo.Builder(595, 842, i + 1).create());
+                Canvas c = page.getCanvas();
+                c.save();
+                c.scale(scale, scale);
+                c.translate(PDF_MARGIN, PDF_MARGIN);
+                c.clipRect(0, 0, PDF_WIDTH - 2 * PDF_MARGIN, PDF_SLICE);
+                c.translate(0, -i * PDF_SLICE);
+                wv.draw(c);
+                c.restore();
+                c.drawText("Page " + (i + 1) + " of " + pages, 297, 828, small);
+                doc.finishPage(page);
+            }
+            try (OutputStream o = new FileOutputStream(out)) {
+                doc.writeTo(o);
+            }
+            JSObject r = new JSObject();
+            r.put("name", out.getName());
+            r.put("title", out.getName().replace(".pdf", ""));
+            r.put("pages", pages);
+            r.put("size", out.length());
+            call.resolve(r);
+        } catch (Exception e) {
+            out.delete();
+            call.reject(e.getMessage());
+        } finally {
+            doc.close();
+            closePdfView();
+        }
+    }
+
+    private Uri shareable(PluginCall call) {
+        File f = pdfFile(call.getString("name"));
+        if (f == null || !f.exists()) {
+            call.reject("The PDF is no longer there. Make it again.");
+            return null;
+        }
+        return FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+    }
+
+    @PluginMethod
+    public void viewPdf(PluginCall call) {
+        Uri uri = shareable(call);
+        if (uri == null) return;
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getActivity().startActivity(i);
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            call.reject("No app on this phone can open PDF files");
+        }
+    }
+
+    @PluginMethod
+    public void sharePdf(PluginCall call) {
+        Uri uri = shareable(call);
+        if (uri == null) return;
+        String title = call.getString("title", "PDF");
+        Intent i = new Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri)
+            .putExtra(Intent.EXTRA_SUBJECT, title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        i.setClipData(ClipData.newRawUri(title, uri));
+        JSObject r = new JSObject();
+        r.put("fallback", false);
+        if (Boolean.TRUE.equals(call.getBoolean("whatsapp", false))) {
+            for (String app : new String[] { "com.whatsapp", "com.whatsapp.w4b" }) {
+                try {
+                    getActivity().startActivity(new Intent(i).setPackage(app));
+                    call.resolve(r);
+                    return;
+                } catch (ActivityNotFoundException ignored) {}
+            }
+            r.put("fallback", true);
+        }
+        getActivity().startActivity(Intent.createChooser(i, title));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void cleanTemp(PluginCall call) {
+        clear(pdfDir());
+        clearCameraFiles();
+        call.resolve();
+    }
+
+    /** Photos taken for scanning are only needed until the text has been read. */
+    @PluginMethod
+    public void clearScanTemp(PluginCall call) {
+        clearCameraFiles();
+        call.resolve();
+    }
+
+    private void clearCameraFiles() {
+        for (File dir : new File[] { getContext().getCacheDir(), getContext().getExternalCacheDir(), getContext().getExternalFilesDir(Environment.DIRECTORY_PICTURES) }) {
+            File[] files = dir == null ? null : dir.listFiles((d, n) -> n.startsWith("JPEG_") && n.endsWith(".jpg"));
+            if (files != null) for (File f : files) f.delete();
+        }
+    }
+
+    // ---------------- opening a PDF for scanning ----------------
+    private Uri openPdf;
+
+    @PluginMethod
+    public void pdfPage(PluginCall call) {
+        if (call.getInt("page") != null && openPdf != null) {
+            sendPage(call, call.getInt("page"));
+            return;
+        }
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf");
+        startActivityForResult(call, i, "onPickPdf");
+    }
+
+    @ActivityCallback
+    private void onPickPdf(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            JSObject r = new JSObject();
+            r.put("cancelled", true);
+            call.resolve(r);
+            return;
+        }
+        openPdf = result.getData().getData();
+        sendPage(call, 1);
+    }
+
+    private void sendPage(PluginCall call, int number) {
+        Uri uri = openPdf;
+        new Thread(() -> {
+            try (ParcelFileDescriptor fd = getContext().getContentResolver().openFileDescriptor(uri, "r"); PdfRenderer pdf = new PdfRenderer(fd)) {
+                int n = Math.max(1, Math.min(pdf.getPageCount(), number));
+                try (PdfRenderer.Page page = pdf.openPage(n - 1)) {
+                    float k = 2200f / Math.max(page.getWidth(), page.getHeight());
+                    Bitmap b = Bitmap.createBitmap(Math.round(page.getWidth() * k), Math.round(page.getHeight() * k), Bitmap.Config.ARGB_8888);
+                    b.eraseColor(Color.WHITE);
+                    page.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    b.compress(Bitmap.CompressFormat.JPEG, 92, out);
+                    b.recycle();
+                    JSObject r = new JSObject();
+                    r.put("jpeg", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+                    r.put("page", n);
+                    r.put("pages", pdf.getPageCount());
+                    call.resolve(r);
+                }
+            } catch (SecurityException e) {
+                call.reject("This PDF is protected by a password");
+            } catch (Exception e) {
+                call.reject("This PDF could not be opened");
+            }
+        }).start();
+    }
+
+    // ---------------- secrets: encrypted with a key that never leaves the phone's Keystore ----------------
+    private static final String SECRET_KEY = "police_records_secrets";
+
+    private SharedPreferences secrets() {
+        return getContext().getSharedPreferences("secrets", Context.MODE_PRIVATE);
+    }
+
+    private SecretKey secretKey() throws Exception {
+        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        if (ks.containsAlias(SECRET_KEY)) return (SecretKey) ks.getKey(SECRET_KEY, null);
+        KeyGenerator g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        g.init(new KeyGenParameterSpec.Builder(SECRET_KEY, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
+        return g.generateKey();
+    }
+
+    @PluginMethod
+    public void secretSet(PluginCall call) {
+        try {
+            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.ENCRYPT_MODE, secretKey());
+            byte[] data = c.doFinal(call.getString("value", "").getBytes(StandardCharsets.UTF_8));
+            String stored = Base64.encodeToString(c.getIV(), Base64.NO_WRAP) + ":" + Base64.encodeToString(data, Base64.NO_WRAP);
+            secrets().edit().putString(call.getString("key"), stored).apply();
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("The key could not be stored safely");
+        }
+    }
+
+    @PluginMethod
+    public void secretGet(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("value", JSObject.NULL);
+        String stored = secrets().getString(call.getString("key"), null);
+        if (stored != null) {
+            try {
+                String[] p = stored.split(":");
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(Cipher.DECRYPT_MODE, secretKey(), new GCMParameterSpec(128, Base64.decode(p[0], Base64.NO_WRAP)));
+                r.put("value", new String(c.doFinal(Base64.decode(p[1], Base64.NO_WRAP)), StandardCharsets.UTF_8));
+            } catch (Exception ignored) {} // unreadable: behave as not connected
+        }
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void secretDelete(PluginCall call) {
+        secrets().edit().remove(call.getString("key")).apply();
+        call.resolve();
     }
 }

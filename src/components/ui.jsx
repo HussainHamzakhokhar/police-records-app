@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CalendarDays, Check, Languages, X, Home } from 'lucide-react';
 import { useLang } from '../i18n';
-import { displayToIso, isoToDisplay, maskDate } from '../utils/format';
+import { isoToDisplay, maskDate } from '../utils/format';
+import { checkStoredDate, dateMessage, parseTypedDate, today } from '../utils/dates';
 
 export function TopBar({ title, onBack, onHome, right }) {
   const { t, lang, setLang } = useLang();
@@ -66,13 +67,19 @@ export function Section({ title, icon, children, tone = 'default', step }) {
   );
 }
 
-export function TextField({ label, value, onChange, type = 'text', inputMode, multiline, placeholder, dir }) {
+// flag marks fields filled by document scanning: 'ok' | 'low' (please check) | 'missing'
+const FLAG_BORDER = { low: '!border-amber-400 !bg-amber-50', missing: '!border-red-300 !bg-red-50', ok: '!border-emerald-300' };
+const HINT_TONE = { low: 'text-amber-700', missing: 'text-red-600', ok: 'text-emerald-700' };
+
+export function TextField({ label, value, onChange, type = 'text', inputMode, multiline, rows, placeholder, dir, flag, hint, testId }) {
   const C = multiline ? 'textarea' : 'input';
   return (
     <label className="block">
       <span className="field-label">{label}</span>
       <C
-        className={`field-input ${multiline ? 'min-h-[84px]' : ''}`}
+        className={`field-input ${multiline ? 'min-h-[84px]' : ''} ${FLAG_BORDER[flag] || ''}`}
+        data-testid={testId}
+        rows={multiline ? rows : undefined}
         type={multiline ? undefined : type}
         inputMode={inputMode}
         value={value ?? ''}
@@ -80,26 +87,28 @@ export function TextField({ label, value, onChange, type = 'text', inputMode, mu
         dir={dir || 'auto'}
         onChange={(e) => onChange(e.target.value)}
       />
+      {hint && <span className={`mt-1 block text-xs font-semibold ${HINT_TONE[flag] || HINT_TONE.ok}`}>{hint}</span>}
     </label>
   );
 }
 
 // Manual typing (DD-MM-YYYY) AND a calendar picker. Never pre-fills today's date.
-export function DateField({ label, value, onChange }) {
-  const { t } = useLang();
+// Future dates are refused. A wrong date stays visible (in red) until it is corrected.
+export function DateField({ label, value, onChange, flag, hint }) {
+  const { t, lang } = useLang();
   const [text, setText] = useState(isoToDisplay(value));
-  const [bad, setBad] = useState(false);
   const pickerRef = useRef(null);
   useEffect(() => {
     setText(isoToDisplay(value));
-    setBad(false);
   }, [value]);
 
   const commit = (txt) => {
-    if (!txt) { setBad(false); onChange(''); return; }
-    const iso = displayToIso(txt);
-    if (iso) { setBad(false); onChange(iso); } else setBad(true);
+    if (!txt) { onChange(''); return; }
+    const r = parseTypedDate(txt);
+    onChange(r.ok ? r.iso : txt);
   };
+  const check = checkStoredDate(value);
+  const error = check.ok ? null : dateMessage(check.reason, lang);
   const openPicker = () => {
     const el = pickerRef.current;
     if (!el) return;
@@ -108,7 +117,7 @@ export function DateField({ label, value, onChange }) {
   return (
     <div>
       <span className="field-label">{label}</span>
-      <div className={`flex items-stretch overflow-hidden rounded-xl border-2 bg-white ${bad ? 'border-red-500' : 'border-slate-200 focus-within:border-sky-500'}`}>
+      <div className={`flex items-stretch overflow-hidden rounded-xl border-2 bg-white ${error ? 'border-red-500' : flag && flag !== 'ok' ? 'border-amber-400 bg-amber-50' : 'border-slate-200 focus-within:border-sky-500'}`}>
         <input
           className="min-w-0 flex-1 bg-transparent px-3 py-3 text-base outline-none"
           dir="ltr"
@@ -122,7 +131,7 @@ export function DateField({ label, value, onChange }) {
             else if (v === '') commit('');
           }}
           onFocus={(e) => e.target.select()}
-          onBlur={() => commit(text)}
+          onBlur={() => { if (text !== isoToDisplay(value)) commit(text); }}
         />
         {text && (
           <button type="button" aria-label={t('clearDate')} onClick={() => { setText(''); commit(''); }} className="px-2 text-slate-400 active:text-red-500">
@@ -136,12 +145,14 @@ export function DateField({ label, value, onChange }) {
             type="date"
             tabIndex={-1}
             className="pointer-events-none absolute inset-0 opacity-0"
-            value={value || ''}
+            max={today()}
+            value={(check.ok && value) || ''}
             onChange={(e) => onChange(e.target.value)}
           />
         </button>
       </div>
-      {bad && <p className="mt-1 text-sm text-red-600">{t('invalidDate')} (DD-MM-YYYY)</p>}
+      {error && <p className="mt-1 text-sm font-semibold text-red-600" role="alert">{error} (DD-MM-YYYY)</p>}
+      {!error && hint && <span className={`mt-1 block text-xs font-semibold ${HINT_TONE[flag] || HINT_TONE.ok}`}>{hint}</span>}
     </div>
   );
 }

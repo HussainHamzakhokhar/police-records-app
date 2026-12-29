@@ -7,6 +7,37 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const d = (v) => (v ? isoToDisplay(v) : '—');
 const val = (v) => (v === null || v === undefined || v === '' ? '—' : esc(v));
 
+// Runs inside the PDF page only (print has scripts turned off): stops rows being cut between pages.
+const PDF_PAGE_SCRIPT = `<script>
+(function () {
+  var U = 1027;
+  function run() {
+    var els = [].slice.call(document.querySelectorAll('.head, h2, tr, .foot'));
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.classList.contains('sp')) continue;
+      var r = el.getBoundingClientRect(), t = r.top + window.scrollY, b = r.bottom + window.scrollY;
+      if (el.tagName === 'H2') {            // keep a heading together with the first row under it
+        var nx = el.nextElementSibling, first = nx && (nx.querySelector ? (nx.querySelector('tr') || nx) : nx);
+        if (first) b = first.getBoundingClientRect().bottom + window.scrollY;
+      }
+      var page = Math.floor(t / U);
+      if (b > (page + 1) * U + 0.5 && (b - t) < U) {
+        var push = (page + 1) * U - t + 2;
+        if (el.tagName === 'TR') {
+          var sp = document.createElement('tr'); sp.className = 'sp';
+          var td = document.createElement('td'); td.colSpan = 20; td.style.height = push + 'px'; sp.appendChild(td);
+          el.parentNode.insertBefore(sp, el);
+        } else { el.style.marginTop = (parseFloat(getComputedStyle(el).marginTop) + push) + 'px'; }
+      }
+    }
+    window.__PDF_HEIGHT__ = Math.ceil(document.documentElement.scrollHeight);
+    window.__PDF_READY__ = true;
+  }
+  (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(function () { setTimeout(run, 50); });
+})();
+<\/script>`;
+
 function shell(title, body, lang) {
   const rtl = lang === 'ur';
   return `<!doctype html><html lang="${lang}" dir="${rtl ? 'rtl' : 'ltr'}"><head><meta charset="utf-8">
@@ -27,7 +58,12 @@ th { background: #e8f1fb; width: 38%; font-weight: bold; }
 .grid th { width: auto; }
 .foot { margin-top: 26px; display: flex; justify-content: space-between; font-size: 11px; color: #445; }
 .sign { margin-top: 40px; border-top: 1px solid #0b1f3a; width: 200px; text-align: center; padding-top: 4px; }
-</style></head><body>${body}</body></html>`;
+.app { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #5b6b82; font-weight: bold; }
+.ids { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.ids span { white-space: nowrap; }
+.sp td { border: 0 !important; padding: 0 !important; }
+.story { border: 1px solid #b9c6d8; padding: 8px 10px; white-space: pre-wrap; font-family: 'NastaliqPrint', Arial, sans-serif; line-height: 2.1; }
+</style></head><body>${body}${PDF_PAGE_SCRIPT}</body></html>`;
 }
 
 function rows(pairs) {
@@ -39,18 +75,26 @@ export function firSheet(fir, t, lang) {
   const w = fir.workflow || {};
   const arrested = fir.arrest_status === 'arrested';
   const notArrested = fir.arrest_status === 'not_arrested';
-  let body = `<div class="head"><div><h1>${esc(t('firRecord'))}</h1><div>${esc(t('firNumber'))}: <b>${val(fir.fir_number)}</b></div></div>
+  let body = `<div class="head"><div><div class="app">${esc(t('appName'))}</div><h1>${esc(t('firRecord'))}</h1>
+    <div class="ids"><span>${esc(t('firNumber'))}: <b>${val(fir.fir_number)}</b></span><span>${esc(t('dafaMuqadma'))}: <b>${val(fir.dafa_muqadma)}</b></span><span>${esc(t('firDate'))}: <b>${d(fir.fir_date)}</b></span></div></div>
     <div class="meta">${esc(t('internalNo'))}: ${recNo('FIR', fir.id)}<br>${esc(t('updatedAt'))}: ${stamp(fir.updated_at)}</div></div>`;
   body += `<h2>${esc(t('firBasic'))}</h2>` + rows([
     [t('policeStation'), val(fir.police_station)],
+    [t('district'), val(fir.district)],
     [t('firNumber'), val(fir.fir_number)],
-    [t('firDate'), d(fir.fir_date)],
+    [t('dafaMuqadma'), val(fir.dafa_muqadma)],
+    [t('firDate'), `${d(fir.fir_date)} ${esc(fir.fir_time || '')}`],
+    [t('occurrenceDate'), `${d(fir.occurrence_date)} ${esc(fir.occurrence_time || '')}`],
+    [t('occurrencePlace'), val(fir.occurrence_place)],
+    [t('ioDetails'), val(fir.io_details)],
+    [t('policeOfficials'), val(fir.police_officials)],
   ]);
   body += `<h2>${esc(t('complainant'))}</h2>` + rows([
     [t('complainantName'), val(fir.complainant_name)],
     [t('fatherName'), val(fir.complainant_father_name)],
     [t('address'), val(fir.complainant_address)],
     [t('contact'), val(fir.complainant_phone)],
+    [t('cnic'), val(fir.complainant_cnic)],
   ]);
   if (fir.complainants?.length) {
     body += `<table class="grid" style="margin-top:6px"><tr><th>#</th><th>${esc(t('extraComplainant'))}</th><th>${esc(t('fatherName'))}</th><th>${esc(t('address'))}</th><th>${esc(t('contact'))}</th></tr>
@@ -58,6 +102,7 @@ export function firSheet(fir, t, lang) {
   }
   body += `<h2>${esc(t('accusedDetails'))}</h2><table class="grid"><tr><th>#</th><th>${esc(t('accusedName'))}</th><th>${esc(t('fatherName'))}</th><th>${esc(t('address'))}</th><th>${esc(t('contact'))}</th></tr>
     ${(fir.accused || []).map((a, i) => `<tr><td>${i + 1}</td><td>${val(a.accused_name)}</td><td>${val(a.father_name)}</td><td>${val(a.address)}</td><td>${val(a.phone)}</td></tr>`).join('') || '<tr><td colspan="5">—</td></tr>'}</table>`;
+  if (fir.incident_description) body += `<h2>${esc(t('incidentDescription'))}</h2><div class="story" dir="auto">${esc(fir.incident_description)}</div>`;
   const inv = [[t('invStatus'), val(L.inv(fir.investigation_status))]];
   if (fir.investigation_status === 'completed') inv.push([t('completionDate'), d(fir.completion_date)]);
   inv.push([t('arrestStatus'), val(L.arrest(fir.arrest_status))]);
@@ -102,7 +147,8 @@ export function firSheet(fir, t, lang) {
 export function misaalSheet(m, t, lang) {
   const L = makeLabels(t);
   const mv = m.movements || {};
-  let body = `<div class="head"><div><h1>${esc(t('misaalRecord'))}</h1><div>${esc(t('misaalNumber'))}: <b>${val(m.misaal_number)}</b></div></div>
+  let body = `<div class="head"><div><div class="app">${esc(t('appName'))}</div><h1>${esc(t('misaalRecord'))}</h1>
+    <div class="ids"><span>${esc(t('misaalNumber'))}: <b>${val(m.misaal_number)}</b></span><span>${esc(t('muqadmaNumber'))}: <b>${val(m.muqadma_number)}</b></span></div></div>
     <div class="meta">${esc(t('internalNo'))}: ${recNo('MSL', m.id)}<br>${esc(t('updatedAt'))}: ${stamp(m.updated_at)}</div></div>`;
   body += `<h2>${esc(t('misaalBasic'))}</h2>` + rows([
     [t('policeStation'), val(m.police_station)],
@@ -126,3 +172,6 @@ export function toCsv(headers, rowsArr) {
   const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   return '﻿' + [headers.map(q).join(','), ...rowsArr.map((r) => r.map(q).join(','))].join('\r\n');
 }
+
+// ASCII-only name: Urdu letters become '-' so every app accepts the file.
+export const pdfName = (prefix, no, id) => `${prefix}_${String(no || id).replace(/[^A-Za-z0-9_-]+/g, '-')}.pdf`;

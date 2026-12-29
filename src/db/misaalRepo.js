@@ -1,4 +1,5 @@
 import { query, transaction, nowIso } from './database';
+import { assertDates } from '../utils/dates';
 
 const MAIN_FIELDS = ['police_station', 'misaal_number', 'muqadma_number', 'record_date', 'subject', 'remarks'];
 export const MOVEMENT_FIELDS = [
@@ -25,6 +26,10 @@ export function emptyMisaal() {
 }
 
 export async function saveMisaal(rec, id = null) {
+  assertDates({
+    record_date: rec.record_date,
+    ...Object.fromEntries(MOVEMENT_FIELDS.filter((f) => f.endsWith('_date')).map((f) => [`movements.${f}`, rec.movements[f]])),
+  });
   const now = nowIso();
   const mainVals = MAIN_FIELDS.map((f) => clean(rec[f]));
   const mvVals = MOVEMENT_FIELDS.map((f) => (CHECKBOX.has(f) ? (rec.movements[f] ? 1 : 0) : clean(rec.movements[f])));

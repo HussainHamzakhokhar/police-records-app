@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { FolderOpen, UserSearch, Building2, Landmark, Scale, Save, CheckCircle2 } from 'lucide-react';
+import { FolderOpen, UserSearch, Building2, Landmark, Scale, Save, CheckCircle2, ScanLine } from 'lucide-react';
 import { useLang } from '../i18n';
 import { Section, TextField, DateField, CheckRow } from '../components/ui';
+import { dateMessage } from '../utils/dates';
 import { emptyMisaal, saveMisaal, getMisaal, misaalToForm } from '../db/misaalRepo';
 import { recNo } from '../utils/format';
 import { getSetting, setSetting } from '../db/settingsRepo';
 
 export default function MisaalForm({ editId, nav, notify, onDone }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const [f, setF] = useState(emptyMisaal());
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(null);
@@ -37,7 +38,8 @@ export default function MisaalForm({ editId, nav, notify, onDone }) {
       setSaved(id);
       window.scrollTo(0, 0);
     } catch (e) {
-      notify(`${t('saveFailed')}: ${e.message || e}`, true);
+      if (e.name === 'DateValidationError') notify(`${t('dateFixFirst')} — ${dateMessage(e.reason, lang)} (${e.value})`, true);
+      else notify(`${t('saveFailed')}: ${e.message || e}`, true);
     } finally { setSaving(false); }
   }
 
@@ -72,6 +74,11 @@ export default function MisaalForm({ editId, nav, notify, onDone }) {
   return (
     <div className="space-y-4 p-3 pb-28">
       <p className="rounded-xl bg-sky-100 px-3 py-2 text-sm text-navy-800">{t('partialNote')}</p>
+      {!editId && (
+        <button className="btn-secondary w-full !border-sky-400 !text-sky-800" onClick={() => nav.push('scan', { kind: 'misaal' })} data-testid="open-scan">
+          <ScanLine size={22} /> {t('scanButton')}
+        </button>
+      )}
       <Section title={t('misaalBasic')} icon={<FolderOpen size={20} />} step={1}>
         <TextField label={t('policeStation')} value={f.police_station} onChange={set('police_station')} />
         <TextField label={t('misaalNumber')} value={f.misaal_number} onChange={set('misaal_number')} />

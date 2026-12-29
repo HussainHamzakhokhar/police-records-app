@@ -130,4 +130,18 @@ CREATE INDEX IF NOT EXISTS idx_misaal_date ON misaal_records(record_date);
 CREATE INDEX IF NOT EXISTS idx_fir_station ON fir_records(police_station);
 
 CREATE INDEX IF NOT EXISTS idx_misaal_station ON misaal_records(police_station);
-PRAGMA user_version = 2;
+
+-- version 3
+ALTER TABLE fir_records ADD COLUMN dafa_muqadma TEXT;
+CREATE INDEX IF NOT EXISTS idx_fir_dafa ON fir_records(dafa_muqadma);
+-- version 4
+ALTER TABLE fir_records ADD COLUMN district TEXT;
+ALTER TABLE fir_records ADD COLUMN fir_time TEXT;
+ALTER TABLE fir_records ADD COLUMN occurrence_date TEXT;
+ALTER TABLE fir_records ADD COLUMN occurrence_time TEXT;
+ALTER TABLE fir_records ADD COLUMN occurrence_place TEXT;
+ALTER TABLE fir_records ADD COLUMN complainant_cnic TEXT;
+ALTER TABLE fir_records ADD COLUMN incident_description TEXT;
+ALTER TABLE fir_records ADD COLUMN io_details TEXT;
+ALTER TABLE fir_records ADD COLUMN police_officials TEXT;
+PRAGMA user_version = 4;

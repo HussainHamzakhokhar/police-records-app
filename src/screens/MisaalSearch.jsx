@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Search, Eye, Pencil, Printer, FileSpreadsheet, SlidersHorizontal } from 'lucide-react';
+import { Search, Eye, Pencil, Printer, Share2, FileSpreadsheet, SlidersHorizontal } from 'lucide-react';
 import { useLang } from '../i18n';
 import { DateField, Badge } from '../components/ui';
 import { searchMisaal, getMisaal } from '../db/misaalRepo';
 import { isoToDisplay, fileStamp, recNo } from '../utils/format';
-import { misaalSheet, toCsv } from '../print/templates';
+import { misaalSheet, toCsv, pdfName } from '../print/templates';
+import PdfSheet from '../components/PdfSheet';
 import { PoliceNative } from '../native/policeNative';
 import { Select } from './FirSearch';
 
@@ -18,6 +19,7 @@ export default function MisaalSearch({ nav, notify }) {
   const [rows, setRows] = useState(null);
   const reqId = useRef(0);
   const [showFilters, setShowFilters] = useState(false);
+  const [pdfId, setPdfId] = useState(null);
   const set = (k) => (v) => setFlt((p) => ({ ...p, [k]: v }));
   useEffect(() => { remembered = flt; }, [flt]);
 
@@ -119,13 +121,18 @@ export default function MisaalSearch({ nav, notify }) {
             <Badge tone={r.court_status ? 'green' : 'slate'}>{t('adalatShort')}: {yn(r.court_status, r.court_date)}</Badge>
             <Badge tone={r.prosecution_status ? 'green' : 'slate'}>{t('prosecutionShort')}: {yn(r.prosecution_status, r.prosecution_date)}</Badge>
           </div>
-          <div className="grid grid-cols-3 border-t border-slate-100">
+          <div className="grid grid-cols-4 border-t border-slate-100">
             <button className="act-btn" onClick={() => nav.push('misaalView', { id: r.id })}><Eye size={18} />{t('view')}</button>
             <button className="act-btn border-x border-slate-100" onClick={() => nav.push('misaalEdit', { id: r.id })}><Pencil size={18} />{t('edit')}</button>
-            <button className="act-btn" onClick={() => print(r.id)}><Printer size={18} />{t('print')}</button>
+            <button className="act-btn" onClick={() => print(r.id)}><Printer size={18} />{t('printShort')}</button>
+            <button className="act-btn border-s border-slate-100 !text-emerald-700" onClick={() => setPdfId(r.id)}><Share2 size={18} />{t('pdf')}</button>
           </div>
         </article>
       ))}
+      {pdfId && (
+        <PdfSheet notify={notify} onClose={() => setPdfId(null)}
+          load={async () => { const x = await getMisaal(pdfId); return { html: misaalSheet(x, t, lang), filename: pdfName('Misaal', x.misaal_number, x.id) }; }} />
+      )}
     </div>
   );
 }

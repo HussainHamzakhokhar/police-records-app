@@ -5,16 +5,6 @@ export function isoToDisplay(iso) {
   return m ? `${m[3]}-${m[2]}-${m[1]}` : iso;
 }
 
-export function displayToIso(text) {
-  const m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec((text || '').trim());
-  if (!m) return null;
-  const d = Number(m[1]), mo = Number(m[2]), y = Number(m[3]);
-  if (y < 1900 || y > 2100 || mo < 1 || mo > 12 || d < 1) return null;
-  const days = new Date(y, mo, 0).getDate();
-  if (d > days) return null;
-  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-}
-
 // Auto-insert dashes while typing digits: 0102 → 01-02-
 export function maskDate(raw) {
   const digits = raw.replace(/\D/g, '').slice(0, 8);

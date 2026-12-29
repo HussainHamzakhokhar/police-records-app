@@ -4,6 +4,7 @@ import { useLang } from '../i18n';
 import { Section, TextField, ConfirmDialog } from '../components/ui';
 import { hasPin, setPin, removePin, checkPin, addDemoRecords, removeDemoRecords } from '../db/settingsRepo';
 import { PoliceNative } from '../native/policeNative';
+import OnlineOcrSettings from '../components/OnlineOcrSettings';
 
 export default function Settings({ notify }) {
   const { t, lang, setLang } = useLang();
@@ -85,6 +86,8 @@ export default function Settings({ notify }) {
         <p className="text-sm text-slate-500">{t('securityNote')}</p>
       </Section>
 
+      <OnlineOcrSettings notify={notify} />
+
       <Section title={t('demoTitle')} icon={<FlaskConical size={20} />}>
         <p className="text-[15px] text-slate-600">{t('demoDesc')}</p>
         <div className="grid grid-cols-2 gap-2">
@@ -95,7 +98,7 @@ export default function Settings({ notify }) {
 
       <Section title={t('about')} icon={<Info size={20} />}>
         <p className="text-[15px] text-slate-600">{t('aboutText')}</p>
-        <p className="text-sm text-slate-500">{t('version')}: 1.2</p>
+        <p className="text-sm text-slate-500">{t('version')}: 2.0 beta 1</p>
         <p className="text-xs text-slate-400" dir="ltr">HussainDevelopersCompany</p>
         {info && <p className="break-all text-xs text-slate-400" dir="ltr">{t('dbLocation')}: {info.path}{info.size ? ` (${(info.size / 1024).toFixed(0)} KB)` : ''}</p>}
       </Section>

@@ -131,6 +131,29 @@ export const MIGRATIONS = [
       `CREATE INDEX IF NOT EXISTS idx_misaal_station ON misaal_records(police_station);`,
     ],
   },
+  {
+    // v1.3: Dafa / sections. Must stay identical to the released v1.3 APK.
+    version: 3,
+    statements: [
+      `ALTER TABLE fir_records ADD COLUMN dafa_muqadma TEXT;`,
+      `CREATE INDEX IF NOT EXISTS idx_fir_dafa ON fir_records(dafa_muqadma);`,
+    ],
+  },
+  {
+    // v2.0: the remaining details printed on the official FIR form (all optional)
+    version: 4,
+    statements: [
+      `ALTER TABLE fir_records ADD COLUMN district TEXT;`,
+      `ALTER TABLE fir_records ADD COLUMN fir_time TEXT;`,
+      `ALTER TABLE fir_records ADD COLUMN occurrence_date TEXT;`,
+      `ALTER TABLE fir_records ADD COLUMN occurrence_time TEXT;`,
+      `ALTER TABLE fir_records ADD COLUMN occurrence_place TEXT;`,
+      `ALTER TABLE fir_records ADD COLUMN complainant_cnic TEXT;`,
+      `ALTER TABLE fir_records ADD COLUMN incident_description TEXT;`,
+      `ALTER TABLE fir_records ADD COLUMN io_details TEXT;`,
+      `ALTER TABLE fir_records ADD COLUMN police_officials TEXT;`,
+    ],
+  },
 ];
 
 export const REQUIRED_TABLES = ['fir_records', 'fir_accused', 'fir_workflow', 'misaal_records', 'misaal_movements'];

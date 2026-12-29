@@ -15,6 +15,7 @@ import MisaalSearch from './screens/MisaalSearch';
 import MisaalView from './screens/MisaalView';
 import Backup from './screens/Backup';
 import Settings from './screens/Settings';
+import Scan from './screens/Scan';
 
 const LOCK_AFTER_MS = 60 * 1000; // re-lock if the app was in the background for over a minute
 
@@ -92,7 +93,7 @@ export default function App() {
     (async () => {
       try {
         // daily safety copy of the database file, taken before it is opened
-        if (isNative) await PoliceNative.autoBackup().catch(() => {});
+        if (isNative) { await PoliceNative.autoBackup().catch(() => {}); PoliceNative.cleanTemp().catch(() => {}); }
         await getDb();
         setLocked(await hasPin());
         setReady(true);
@@ -146,6 +147,7 @@ export default function App() {
   else if (top.name === 'firEdit') { title = `${t('edit')} — ${t('firRecord')}`; content = <FirForm key={'e' + p.id} editId={p.id} {...common} onDone={() => nav.replace('fir', { tab: 'enter' })} />; }
   else if (top.name === 'misaalView') { title = t('misaalRecordShort'); content = <MisaalView key={p.id} id={p.id} {...common} />; }
   else if (top.name === 'misaalEdit') { title = `${t('edit')} — ${t('misaalRecordShort')}`; content = <MisaalForm key={'e' + p.id} editId={p.id} {...common} onDone={() => nav.replace('misaal', { tab: 'enter' })} />; }
+  else if (top.name === 'scan') { title = t('scanButton'); content = <Scan kind={p.kind} {...common} />; }
   else if (top.name === 'backup') { title = t('backupRestore'); content = <Backup {...common} />; }
   else if (top.name === 'settings') { title = t('settings'); content = <Settings {...common} />; }
 

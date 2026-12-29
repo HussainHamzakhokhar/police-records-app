@@ -43,8 +43,8 @@
 
     <!-- Permissions -->
 
-    <!-- No internet access: records never leave the phone. -->
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <!-- Used only for "Improve with Online OCR": one page, to the organisation's own server, after the user agrees. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Added by the SQLite library for its optional biometric feature, which this app does not use. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" tools:node="remove" />
     <uses-permission android:name="android.permission.USE_FINGERPRINT" tools:node="remove" />

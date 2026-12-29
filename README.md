@@ -3,9 +3,10 @@
 An offline Android app for keeping **FIR records** and **Police File / Misaal (مثل) records**.
 It works in **English and Urdu**. Tap the language button at the top of any screen to switch.
 
-- Runs 100% offline. The app has **no internet permission**, so records cannot leave the phone.
+- Works fully offline. The internet is used only for the optional **Improve with Online OCR**, which sends one scanned page to
+  **your own server** after the user agrees (see `ocr-server/README.md`).
 - Data is kept in a local **SQLite** database in the app's private storage.
-- The app only stores the records you type in. It does not investigate anything, make legal decisions, or upload data.
+- The app only stores the records you type in. It does not investigate anything, make legal decisions, or upload data by itself.
 
 Developed by HussainDevelopersCompany.
 
@@ -71,7 +72,10 @@ The app never fills in today's date by itself.
   after it has been in the background for more than a minute, and when you tap the 🔒 button on the home screen.
   The PIN is stored only as a salted PBKDF2 hash (150,000 rounds). After 5 wrong PINs the app makes you wait
   30 seconds, then longer after each further wrong PIN (up to 15 minutes). Changing or removing the PIN needs the current PIN.
-- **Screen protection:** screenshots and screen recording are blocked, and the app's content is hidden in the recent-apps screen. *If the PIN is forgotten, the only way back in is to reinstall the app and restore a backup.*
+- **Screen protection:** screenshots and screen recording are allowed for now. To block them for everyone, set `ALLOW_SCREEN_CAPTURE = false`
+  in `MainActivity.java` and rebuild.
+- *If the PIN is forgotten, the only way back in is to reinstall the app and restore a backup.*
+- **Online OCR server:** connect or disconnect your own Urdu reading server with a one-time code.
 - **Demo records:** adds sample records marked `DEMO-…` so you can try the app, and removes them again.
 
 ---
@@ -110,8 +114,11 @@ src/
   db/misaalRepo.js      Misaal save/load/search/delete
   db/settingsRepo.js    PIN, demo data
   screens/              Home, FirForm, FirSearch, FirView, Misaal*, Backup, Settings
-  print/templates.js    printable sheets + CSV
+  print/templates.js    printable sheets, PDF + CSV
+  ocr/                  image clean-up, offline reader (Tesseract), online client, field finder, review rules
   native/policeNative.js  JS bridge to the native plugin
+ocr-server/             the self-hosted Urdu OCR server (Python) and its installation guide
+tests/                  run with: node --test tests/*.test.mjs
 native/                 master copies of the Java files (also in android/app/src/main/java/…)
 android/                Android Studio / Gradle project
 signing/                release key — DO NOT LOSE, DO NOT SHARE

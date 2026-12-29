@@ -7,7 +7,7 @@ _Developed by HussainDevelopersCompany_
 An offline Android app for police record keeping, in English and Urdu.
 - **FIR Record:** enter and check FIRs with the full investigation workflow.
 - **Police File / Misaal Record (مثل ریکارڈ):** enter and check file movement records.
-- All data stays in a SQLite database on the phone. The app has no internet permission.
+- All data stays in a SQLite database on the phone. Internet is used only for the optional online OCR (own server, consent each time).
 
 ## Where everything is
 | What | Location |

@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Pencil, Printer, Trash2 } from 'lucide-react';
+import { Pencil, Printer, Share2, Trash2 } from 'lucide-react';
 import { useLang } from '../i18n';
 import { Section, KV, ConfirmDialog } from '../components/ui';
 import { getMisaal, deleteMisaal } from '../db/misaalRepo';
 import { isoToDisplay, recNo, stamp } from '../utils/format';
-import { misaalSheet } from '../print/templates';
+import { misaalSheet, pdfName } from '../print/templates';
+import PdfSheet from '../components/PdfSheet';
 import { PoliceNative } from '../native/policeNative';
 
 export default function MisaalView({ id, nav, notify }) {
   const { t, lang } = useLang();
   const [rec, setRec] = useState(null);
   const [confirmDel, setConfirmDel] = useState(false);
+  const [pdf, setPdf] = useState(false);
   useEffect(() => { getMisaal(id).then(setRec); }, [id]);
   if (!rec) return <p className="p-6 text-center text-slate-500">{t('loading')}</p>;
   const m = rec.movements;
@@ -55,10 +57,12 @@ export default function MisaalView({ id, nav, notify }) {
       </Section>
       <button className="btn-ghost !text-red-600" onClick={() => setConfirmDel(true)}><Trash2 size={18} /> {t('deleteRecord')}</button>
 
-      <div className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-2 gap-3 border-t border-slate-200 bg-white/95 p-3 backdrop-blur safe-bottom">
-        <button className="btn-secondary" onClick={() => nav.push('misaalEdit', { id })}><Pencil size={20} />{t('edit')}</button>
-        <button className="btn-primary" onClick={() => PoliceNative.printHtml({ html: misaalSheet(rec, t, lang), jobName: `Misaal_${rec.misaal_number || id}` })}><Printer size={20} />{t('print')}</button>
+      <div className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 gap-2 border-t border-slate-200 bg-white/95 p-3 backdrop-blur safe-bottom">
+        <button className="btn-secondary !px-2" onClick={() => nav.push('misaalEdit', { id })}><Pencil size={20} />{t('edit')}</button>
+        <button className="btn-primary !bg-emerald-600 !px-2" onClick={() => setPdf(true)}><Share2 size={20} />{t('pdf')}</button>
+        <button className="btn-primary !px-2" onClick={() => PoliceNative.printHtml({ html: misaalSheet(rec, t, lang), jobName: `Misaal_${rec.misaal_number || id}` })}><Printer size={20} />{t('print')}</button>
       </div>
+      {pdf && <PdfSheet notify={notify} onClose={() => setPdf(false)} load={async () => ({ html: misaalSheet(rec, t, lang), filename: pdfName('Misaal', rec.misaal_number, id) })} />}
       <ConfirmDialog open={confirmDel} danger title={t('deleteRecord')} body={t('deleteConfirm')} confirmLabel={t('deleteRecord')} cancelLabel={t('cancel')}
         onCancel={() => setConfirmDel(false)}
         onConfirm={async () => { await deleteMisaal(id); setConfirmDel(false); notify(t('deleted')); nav.back(); }} />
