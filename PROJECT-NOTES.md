@@ -1,6 +1,6 @@
 # Police Records App — Project Notes
 
-_Last updated: 5 December 2026 · Current version: **1.2** (versionCode 3)_
+_Last updated: 29 December 2026 · Current version: **2.0** (versionCode 6), branch `upgrade-v2`_
 _Developed by HussainDevelopersCompany_
 
 ## What this is
@@ -12,8 +12,8 @@ An offline Android app for police record keeping, in English and Urdu.
 ## Where everything is
 | What | Location |
 |---|---|
-| APK to install on phones | `~/Desktop/PoliceRecords-APK/PoliceRecords-v1.2-release.apk` |
-| Play Store upload file | `~/Desktop/PoliceRecords-APK/PoliceRecords-v1.2-PlayStore.aab` |
+| APK to install on phones | `~/Desktop/PoliceRecords-APK/PoliceRecords-v2.0-release.apk` |
+| Play Store upload file | `~/Desktop/PoliceRecords-APK/PoliceRecords-v2.0-PlayStore.aab` |
 | Play Store guide, listing text, privacy policy | `PLAY-STORE-GUIDE.md`, `PRIVACY-POLICY.md` |
 | Source code | `~/Desktop/police-records-app/` |
 | Full guide (install, use, backup, build) | `~/Desktop/police-records-app/README.md` |
@@ -52,21 +52,31 @@ An offline Android app for police record keeping, in English and Urdu.
    restarting the app); current PIN needed to change/remove PIN; 🔒 Lock-now button and "set a PIN" reminder on home.
 3. Tested in Chrome: 20 automated checks (station save/search/view in FIR and Misaal, prefill, Urdu label, PIN rules).
 
+## Changes in v2.0 (requested December 2026)
+1. The v1.3 features were rebuilt from the v1.3 APK, because their source had been lost: Dafa, scanning, and PDF sharing.
+2. **Court and remand** inside FIR and Misaal: separate history for each accused, corrections and cancellations kept, photo of the order.
+3. **Admin/User accounts.** Screenshots and recording are blocked for everyone; only an Admin can allow them. Change history.
+4. New dashboard, navigation, Accused list, Reports, search by court and remand type.
+5. Password-encrypted backup files. Old `.db` backups can still be restored.
+6. Full-form FIR scanning on the phone. Printed numbers read best; Urdu Nastaliq reads poorly and usually has to be typed.
+   A better reader on an own server (Waraq) was built and measured, then removed: the owner decided the app stays offline (29 Dec 2026).
+   It is in the git history, commit "OCR server: straighten tilted pages".
+7. Database migrations 3 to 5 only add columns and tables; no old value is changed.
+
 ## Testing status
-- ✅ 31 automated checks passed in Chrome: saving, editing, search, filters, Urdu, PIN, date checks, the one-tick Misaal rule
-- ✅ The APK builds and is signed. It requests no permissions
-- ⏳ **Still to test on a real phone:** closing and reopening the app, restarting the phone, Create Backup → Restore, and Print / Save as PDF
+- Automated: `node --test tests/*.test.mjs` (data rules and upgrades from old databases) and browser checks of every main screen.
+- See the table at the end of this file for what has and has not been tested on Android.
 
 ## Differences from the original prompt
 - The database file on the phone is named `police_recordsSQLite.db` (the SQLite plugin adds that ending)
 - Arrest Pending stages appear automatically when "Accused Not Arrested" is selected
-- The database is not encrypted. It is in private app storage and Google cloud backup is off. This keeps backup files restorable on any phone
+- The working database is not encrypted (private app storage, Google cloud backup off). Backup files are encrypted
 - "Pending Roads" counts only FIRs marked Road Pending. "Files with Prosecution Branch" counts Misaal files only
 - If a half-filled entry form is open and you open a record from Check Record, the form is cleared
 
 ## How to make a new version
 1. Change the code in `src/`
-2. In `android/app/build.gradle`, raise `versionCode` (e.g. 3 → 4) and `versionName` (e.g. "1.3")
+2. In `android/app/build.gradle`, raise `versionCode` (e.g. 6 → 7) and `versionName` (e.g. "2.1")
 3. Build:
    ```bash
    cd ~/Desktop/police-records-app
@@ -78,3 +88,18 @@ An offline Android app for police record keeping, in English and Urdu.
 4. The new APK is created at `android/app/build/outputs/apk/release/app-release.apk`
    and the Play Store bundle at `android/app/build/outputs/bundle/release/app-release.aab`
 5. Install it over the old app. **Never uninstall first**, because that deletes the records
+
+## What was tested on Android (29 December 2026)
+Tested on a virtual Android 14 phone with made-up records. **No real phone has been tested yet.**
+
+| Check | Result |
+|---|---|
+| v1.2 release updated to 2.0 release, old record kept | Pass |
+| v1.3 debug backup restored into 2.0 | Pass |
+| Admin set-up, sign-in, auto-lock, half-filled form kept | Pass |
+| Screenshots blocked at start; Admin setting changes it | Pass |
+| Court order saved, still there after the app is closed | Pass |
+| Encrypted backup: saved, unreadable, wrong password refused, restored | Pass |
+| FIR PDF | Pass |
+| Scan from the gallery with the internet off | Works (42 seconds). Read only the FIR number and a phone number |
+| Camera, sharing to other apps, printing on paper, Android 7 to 13, small phones | Not tested |

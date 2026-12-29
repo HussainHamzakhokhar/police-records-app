@@ -29,6 +29,7 @@ html[lang='ur'] input, html[lang='ur'] textarea, html[lang='ur'] select, html[la
 
 .safe-top { padding-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); }
 .safe-bottom { padding-bottom: calc(0.75rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); }
+@supports (padding: max(0px)) { .nav-safe { padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)); } }
 main, .pb-safe { padding-bottom: var(--safe-area-inset-bottom, 0px); }
 
 @layer components {
@@ -41,7 +42,7 @@ main, .pb-safe { padding-bottom: var(--safe-area-inset-bottom, 0px); }
   .btn-ghost { @apply inline-flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-sky-300 py-3 font-bold text-sky-700 active:bg-sky-50; }
   .icon-btn { @apply grid h-10 w-10 place-items-center rounded-full active:bg-white/15; }
   .act-btn { @apply flex items-center justify-center gap-1.5 py-3 text-sm font-bold text-navy-800 active:bg-sky-50; }
-  .home-card { @apply flex w-full items-center gap-4 rounded-3xl bg-white p-5 shadow-lg ring-1 ring-slate-200 active:scale-[0.99] transition; }
+  .chip { @apply inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-navy-800 active:bg-slate-200; }
 }
 
 /* Nastaliq is tall: relax tight line-heights in Urdu mode */

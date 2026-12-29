@@ -130,4 +130,72 @@ CREATE INDEX IF NOT EXISTS idx_misaal_date ON misaal_records(record_date);
 CREATE INDEX IF NOT EXISTS idx_fir_station ON fir_records(police_station);
 
 CREATE INDEX IF NOT EXISTS idx_misaal_station ON misaal_records(police_station);
-PRAGMA user_version = 2;
+
+-- version 3
+ALTER TABLE fir_records ADD COLUMN dafa_muqadma TEXT;
+CREATE INDEX IF NOT EXISTS idx_fir_dafa ON fir_records(dafa_muqadma);
+-- version 4
+ALTER TABLE fir_records ADD COLUMN district TEXT;
+ALTER TABLE fir_records ADD COLUMN fir_time TEXT;
+ALTER TABLE fir_records ADD COLUMN occurrence_date TEXT;
+ALTER TABLE fir_records ADD COLUMN occurrence_time TEXT;
+ALTER TABLE fir_records ADD COLUMN occurrence_place TEXT;
+ALTER TABLE fir_records ADD COLUMN complainant_cnic TEXT;
+ALTER TABLE fir_records ADD COLUMN incident_description TEXT;
+ALTER TABLE fir_records ADD COLUMN io_details TEXT;
+ALTER TABLE fir_records ADD COLUMN police_officials TEXT;
+-- version 5
+CREATE TABLE users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('admin', 'user')),
+  pin_salt TEXT NOT NULL,
+  pin_hash TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  fail_count INTEGER NOT NULL DEFAULT 0,
+  lock_until INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX idx_users_name ON users(name COLLATE NOCASE);
+CREATE TABLE misaal_accused (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  misaal_id INTEGER NOT NULL REFERENCES misaal_records(id),
+  accused_name TEXT NOT NULL,
+  father_name TEXT
+);
+CREATE INDEX idx_misaal_accused ON misaal_accused(misaal_id);
+CREATE TABLE court_proceedings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  fir_accused_id INTEGER REFERENCES fir_accused(id),
+  misaal_accused_id INTEGER REFERENCES misaal_accused(id),
+  type TEXT NOT NULL CHECK (type IN ('physical', 'judicial', 'discharge', 'hearing')),
+  court_name TEXT, judge_name TEXT,
+  order_date TEXT NOT NULL,
+  duration_days INTEGER,
+  start_date TEXT, end_date TEXT, next_date TEXT,
+  order_details TEXT, remarks TEXT,
+  cancelled_at TEXT, cancelled_by TEXT, cancel_reason TEXT,
+  created_at TEXT NOT NULL, created_by TEXT,
+  updated_at TEXT NOT NULL, updated_by TEXT,
+  CHECK ((fir_accused_id IS NULL) <> (misaal_accused_id IS NULL))
+);
+CREATE INDEX idx_court_fir_accused ON court_proceedings(fir_accused_id);
+CREATE INDEX idx_court_misaal_accused ON court_proceedings(misaal_accused_id);
+CREATE INDEX idx_court_order_date ON court_proceedings(order_date);
+CREATE TABLE court_attachments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  proceeding_id INTEGER NOT NULL REFERENCES court_proceedings(id),
+  name TEXT, mime TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE INDEX idx_court_attachments ON court_attachments(proceeding_id);
+CREATE TABLE audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  user_name TEXT,
+  action TEXT NOT NULL,
+  entity TEXT NOT NULL,
+  entity_id INTEGER,
+  details TEXT
+);
+CREATE INDEX idx_audit_entity ON audit_log(entity, entity_id);
+PRAGMA user_version = 5;

@@ -43,7 +43,7 @@
 
     <!-- Permissions -->
 
-    <!-- No internet access: records never leave the phone. -->
+    <!-- The app is offline. Without this permission Android itself blocks every internet connection. -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <!-- Added by the SQLite library for its optional biometric feature, which this app does not use. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" tools:node="remove" />

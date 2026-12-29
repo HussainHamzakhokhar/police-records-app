@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Search, Eye, Pencil, Printer, FileSpreadsheet, SlidersHorizontal } from 'lucide-react';
+import { Search, Eye, Pencil, Printer, Share2, FileSpreadsheet, SlidersHorizontal } from 'lucide-react';
 import { useLang } from '../i18n';
 import { DateField, Badge } from '../components/ui';
 import { searchMisaal, getMisaal } from '../db/misaalRepo';
 import { isoToDisplay, fileStamp, recNo } from '../utils/format';
-import { misaalSheet, toCsv } from '../print/templates';
+import { misaalSheet, toCsv, pdfName } from '../print/templates';
+import PdfSheet from '../components/PdfSheet';
 import { PoliceNative } from '../native/policeNative';
+import { isAdmin } from '../db/session';
+import { logExport } from '../db/audit';
 import { Select } from './FirSearch';
 
 const blank = { field: '', text: '', from: '', to: '', tafteeshi: '', afsaran: '', court: '', prosecution: '' };
@@ -18,6 +21,7 @@ export default function MisaalSearch({ nav, notify }) {
   const [rows, setRows] = useState(null);
   const reqId = useRef(0);
   const [showFilters, setShowFilters] = useState(false);
+  const [pdfId, setPdfId] = useState(null);
   const set = (k) => (v) => setFlt((p) => ({ ...p, [k]: v }));
   useEffect(() => { remembered = flt; }, [flt]);
 
@@ -49,6 +53,7 @@ export default function MisaalSearch({ nav, notify }) {
       r.court_status ? t('yes') : t('no'), r.court_name, isoToDisplay(r.court_date), r.prosecution_status ? t('yes') : t('no'), isoToDisplay(r.prosecution_date)]);
     try {
       const res = await PoliceNative.saveText({ filename: `misaal_records_${fileStamp()}.csv`, mime: 'text/csv', text: toCsv(headers, data) });
+      if (res.saved) await logExport('Misaal', rows.length);
       if (res.saved) notify(`${t('exportCsv')} ✓ ${res.displayName || ''}`);
     } catch (e) { notify(e.message, true); }
   };
@@ -89,7 +94,7 @@ export default function MisaalSearch({ nav, notify }) {
       {rows && (
         <div className="flex items-center justify-between px-1">
           <b className="text-navy-900">{t('results')}: {rows.length}</b>
-          {rows.length > 0 && (
+          {rows.length > 0 && isAdmin() && (
             <button className="flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white" onClick={exportCsv}>
               <FileSpreadsheet size={16} /> {t('exportCsv')}
             </button>
@@ -119,13 +124,18 @@ export default function MisaalSearch({ nav, notify }) {
             <Badge tone={r.court_status ? 'green' : 'slate'}>{t('adalatShort')}: {yn(r.court_status, r.court_date)}</Badge>
             <Badge tone={r.prosecution_status ? 'green' : 'slate'}>{t('prosecutionShort')}: {yn(r.prosecution_status, r.prosecution_date)}</Badge>
           </div>
-          <div className="grid grid-cols-3 border-t border-slate-100">
+          <div className="grid grid-cols-4 border-t border-slate-100">
             <button className="act-btn" onClick={() => nav.push('misaalView', { id: r.id })}><Eye size={18} />{t('view')}</button>
             <button className="act-btn border-x border-slate-100" onClick={() => nav.push('misaalEdit', { id: r.id })}><Pencil size={18} />{t('edit')}</button>
-            <button className="act-btn" onClick={() => print(r.id)}><Printer size={18} />{t('print')}</button>
+            <button className="act-btn" onClick={() => print(r.id)}><Printer size={18} />{t('printShort')}</button>
+            <button className="act-btn border-s border-slate-100 !text-emerald-700" onClick={() => setPdfId(r.id)}><Share2 size={18} />{t('pdf')}</button>
           </div>
         </article>
       ))}
+      {pdfId && (
+        <PdfSheet notify={notify} onClose={() => setPdfId(null)}
+          load={async () => { const x = await getMisaal(pdfId); return { html: misaalSheet(x, t, lang), filename: pdfName('Misaal', x.misaal_number, x.id) }; }} />
+      )}
     </div>
   );
 }

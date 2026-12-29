@@ -26,10 +26,10 @@ The file to upload is **`~/Desktop/PoliceRecords-APK/PoliceRecords-v1.2-PlayStor
 |---|---|
 | Privacy policy | A public web link to `PRIVACY-POLICY.md` (put it on any website first and add your email to it) |
 | Ads | No ads |
-| App access | All features available without login. If you use a PIN, say it's optional and off by default |
+| App access | The app asks for an Admin name and PIN on first start; say that the reviewer can choose any name and PIN |
 | Content rating | Fill in the questionnaire: Reference/Utility, no violence or graphic content → usually rated "Everyone" |
 | Target audience | 18+ |
-| Data safety | **No data collected, no data shared**. The app has no internet, so nothing leaves the phone |
+| Data safety | "No data collected", "No data shared". The app has no internet permission |
 | Government app | **No**. This is an independent tool and isn't made by or for a government body |
 | Financial features, health, news | None |
 
@@ -42,7 +42,7 @@ The file to upload is **`~/Desktop/PoliceRecords-APK/PoliceRecords-v1.2-PlayStor
 **App name (max 30):** `Police Records – FIR & Misaal`
 
 **Short description (max 80):**
-`Offline FIR & Misaal record keeping in English and Urdu. No internet needed.`
+`Offline FIR & Misaal record keeping in English and Urdu. Works offline.`
 
 **Full description:**
 ```
@@ -66,10 +66,10 @@ SEARCH, PRINT AND EXPORT
 • Export to CSV (Excel)
 
 PRIVATE AND SECURE
-• 100% offline. The app has no internet permission
+• Works fully offline, with no internet permission
 • Records stay on your phone. Nothing is uploaded
-• Optional PIN lock with a wait after wrong attempts
-• Screenshots blocked inside the app
+• Admin and User accounts with PIN sign-in
+• Court orders and remand history for each accused
 • Backup and restore to a file you choose
 
 Disclaimer: This is an independent record-keeping tool. It is not an official app of, and is not affiliated with, any government, police department or court. It only stores the information you type in.
@@ -78,7 +78,7 @@ Disclaimer: This is an independent record-keeping tool. It is not an official ap
 **Graphics you need** (Play Console → Main store listing):
 - App icon **512 × 512 PNG**
 - Feature graphic **1024 × 500 PNG**
-- At least **2 phone screenshots** (take them from the debug build or an emulator. The release app blocks screenshots by design.)
+- At least **2 phone screenshots** (Settings → Screenshots → allow for Admin first, and use demo records only.)
 
 **Category:** Productivity · **Contact email:** your support email
 

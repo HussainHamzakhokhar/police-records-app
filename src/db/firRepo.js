@@ -1,4 +1,8 @@
 import { query, transaction, run, persistWeb, nowIso } from './database';
+import { assertDates } from '../utils/dates';
+import { audit, changes } from './audit';
+import { requireAdmin, requireUser } from './session';
+import { courtForFir } from './courtRepo';
 
 export const WORKFLOW_FIELDS = [
   'police_remand_status', 'police_remand_date', 'police_remand_start_date', 'police_remand_end_date',
@@ -15,9 +19,15 @@ const CHECKBOX_FIELDS = new Set([
   'munshi_status', 'front_desk_status', 'prosecution_status',
 ]);
 const MAIN_FIELDS = [
-  'police_station', 'fir_number', 'fir_date', 'complainant_name', 'complainant_father_name',
-  'complainant_address', 'complainant_phone', 'investigation_status', 'arrest_status', 'completion_date',
+  'police_station', 'district', 'fir_number', 'dafa_muqadma', 'fir_date', 'fir_time',
+  'occurrence_date', 'occurrence_time', 'occurrence_place',
+  'complainant_name', 'complainant_father_name', 'complainant_address', 'complainant_phone', 'complainant_cnic',
+  'incident_description', 'io_details', 'police_officials',
+  'investigation_status', 'arrest_status', 'completion_date',
 ];
+const MAIN_DATES = ['fir_date', 'occurrence_date', 'completion_date'];
+const WORKFLOW_DATES = WORKFLOW_FIELDS.filter((f) => f.endsWith('_date'));
+const ACCUSED_FIELDS = ['accused_name', 'father_name', 'address', 'phone'];
 
 const clean = (v) => {
   if (v === undefined || v === null) return null;
@@ -44,6 +54,11 @@ export function emptyFir() {
 
 // Insert or update an FIR with its complainants, accused and workflow in ONE transaction.
 export async function saveFir(fir, id = null) {
+  requireUser();
+  assertDates({
+    ...Object.fromEntries(MAIN_DATES.map((f) => [f, fir[f]])),
+    ...Object.fromEntries(WORKFLOW_DATES.map((f) => [f, fir.workflow[f]])),
+  });
   const now = nowIso();
   const mainVals = MAIN_FIELDS.map((f) => clean(fir[f]));
   const wfVals = WORKFLOW_FIELDS.map((f) => (CHECKBOX_FIELDS.has(f) ? (fir.workflow[f] ? 1 : 0) : clean(fir.workflow[f])));
@@ -53,12 +68,13 @@ export async function saveFir(fir, id = null) {
 
   return transaction(async (tx) => {
     let firId = id;
+    const old = firId ? (await tx.query('SELECT * FROM fir_records WHERE id = ?', [firId]))[0] : null;
+    const oldWf = firId ? (await tx.query('SELECT * FROM fir_workflow WHERE fir_id = ?', [firId]))[0] : null;
     if (firId) {
       await tx.run(
         `UPDATE fir_records SET ${MAIN_FIELDS.map((f) => `${f} = ?`).join(', ')}, updated_at = ? WHERE id = ?`,
         [...mainVals, now, firId],
       );
-      await tx.run('DELETE FROM fir_accused WHERE fir_id = ?', [firId]);
       await tx.run('DELETE FROM fir_complainants WHERE fir_id = ?', [firId]);
     } else {
       const r = await tx.run(
@@ -67,12 +83,24 @@ export async function saveFir(fir, id = null) {
       );
       firId = r.changes.lastId;
     }
+    // Accused keep their id when an FIR is edited, so other records can safely point to one accused.
+    const before = (await tx.query('SELECT id FROM fir_accused WHERE fir_id = ?', [firId])).map((r) => r.id);
+    const kept = new Set();
     for (const a of fir.accused || []) {
       if (isBlankPerson(a)) continue;
-      await tx.run(
-        'INSERT INTO fir_accused (fir_id, accused_name, father_name, address, phone) VALUES (?, ?, ?, ?, ?)',
-        [firId, clean(a.accused_name), clean(a.father_name), clean(a.address), clean(a.phone)],
-      );
+      const vals = ACCUSED_FIELDS.map((f) => clean(a[f]));
+      if (a.id && before.includes(a.id)) {
+        kept.add(a.id);
+        await tx.run(`UPDATE fir_accused SET ${ACCUSED_FIELDS.map((f) => `${f} = ?`).join(', ')} WHERE id = ?`, [...vals, a.id]);
+      } else {
+        await tx.run('INSERT INTO fir_accused (fir_id, accused_name, father_name, address, phone) VALUES (?, ?, ?, ?, ?)', [firId, ...vals]);
+      }
+    }
+    for (const oldId of before) {
+      if (kept.has(oldId)) continue;
+      const used = await tx.query('SELECT 1 AS x FROM court_proceedings WHERE fir_accused_id = ? LIMIT 1', [oldId]);
+      if (used.length) throw Object.assign(new Error('This accused has court history and cannot be removed.'), { code: 'accusedHasHistory' });
+      await tx.run('DELETE FROM fir_accused WHERE id = ?', [oldId]);
     }
     for (const c of fir.complainants || []) {
       if (isBlankPerson(c)) continue;
@@ -93,6 +121,7 @@ export async function saveFir(fir, id = null) {
         [firId, ...wfVals],
       );
     }
+    await audit(tx, id ? 'edit' : 'create', 'fir', firId, id ? changes({ ...oldWf, ...old }, { ...Object.fromEntries(MAIN_FIELDS.map((f, i) => [f, mainVals[i]])), ...Object.fromEntries(WORKFLOW_FIELDS.map((f, i) => [f, wfVals[i]])) }) : { fir_number: clean(fir.fir_number) });
     return firId;
   });
 }
@@ -105,6 +134,7 @@ export async function getFir(id) {
   fir.complainants = await query('SELECT * FROM fir_complainants WHERE fir_id = ? ORDER BY id', [id]);
   const wf = await query('SELECT * FROM fir_workflow WHERE fir_id = ?', [id]);
   fir.workflow = wf[0] || emptyFir().workflow;
+  fir.court = await courtForFir(id);
   return fir;
 }
 
@@ -114,14 +144,20 @@ export function firToForm(fir) {
   for (const k of MAIN_FIELDS) f[k] = fir[k] ?? '';
   for (const k of WORKFLOW_FIELDS) f.workflow[k] = CHECKBOX_FIELDS.has(k) ? (fir.workflow[k] ? 1 : 0) : (fir.workflow[k] ?? '');
   f.accused = fir.accused.length
-    ? fir.accused.map((a) => ({ accused_name: a.accused_name ?? '', father_name: a.father_name ?? '', address: a.address ?? '', phone: a.phone ?? '' }))
+    ? fir.accused.map((a) => ({ id: a.id, accused_name: a.accused_name ?? '', father_name: a.father_name ?? '', address: a.address ?? '', phone: a.phone ?? '' }))
     : f.accused;
   f.complainants = fir.complainants.map((c) => ({ name: c.name ?? '', father_name: c.father_name ?? '', address: c.address ?? '', phone: c.phone ?? '' }));
   return f;
 }
 
 export async function deleteFir(id) {
+  requireAdmin();
   await transaction(async (tx) => {
+    const [r] = await tx.query('SELECT fir_number, police_station FROM fir_records WHERE id = ?', [id]);
+    const mine = 'SELECT p.id FROM court_proceedings p JOIN fir_accused a ON a.id = p.fir_accused_id WHERE a.fir_id = ?';
+    await tx.run(`DELETE FROM court_attachments WHERE proceeding_id IN (${mine})`, [id]);
+    await tx.run(`DELETE FROM court_proceedings WHERE id IN (${mine})`, [id]);
+    await audit(tx, 'delete', 'fir', id, r || {});
     await tx.run('DELETE FROM fir_accused WHERE fir_id = ?', [id]);
     await tx.run('DELETE FROM fir_complainants WHERE fir_id = ?', [id]);
     await tx.run('DELETE FROM fir_workflow WHERE fir_id = ?', [id]);
@@ -129,8 +165,21 @@ export async function deleteFir(id) {
   });
 }
 
-// filters: { field: 'fir_number'|'complainant'|'accused'|'police_station', text, from, to, investigation, arrest, road }
-export async function searchFir(filters = {}) {
+// "302, 34" → every section typed must be present, in any order
+const dafaTokens = (text) => text.split(/[\s,،/+&]+/).filter(Boolean);
+
+// True when another FIR already has this number at this police station.
+export async function findDuplicateFir(firNumber, policeStation, exceptId = null) {
+  if (!clean(firNumber)) return null;
+  const rows = await query(
+    `SELECT id FROM fir_records WHERE fir_number = ? AND COALESCE(police_station, '') = ? AND id <> ? LIMIT 1`,
+    [clean(firNumber), clean(policeStation) || '', exceptId || 0],
+  );
+  return rows[0]?.id ?? null;
+}
+
+// filters: { field: 'fir_number'|'dafa'|'fir_dafa'|'complainant'|'accused'|'police_station', text, from, to, investigation, arrest, road }
+export async function searchFir(filters = {}, limit = 500) {
   const where = [];
   const params = [];
   const text = clean(filters.text);
@@ -148,11 +197,19 @@ export async function searchFir(filters = {}) {
     } else if (filters.field === 'police_station') {
       where.push('r.police_station LIKE ?');
       params.push(like);
+    } else if (filters.field === 'court') {
+      where.push('EXISTS (SELECT 1 FROM court_proceedings p JOIN fir_accused a ON a.id = p.fir_accused_id WHERE a.fir_id = r.id AND p.cancelled_at IS NULL AND (p.court_name LIKE ? OR p.judge_name LIKE ? OR p.order_details LIKE ?))');
+      params.push(like, like, like);
+    } else if (filters.field === 'dafa' || filters.field === 'fir_dafa') {
+      for (const tok of dafaTokens(text)) {
+        if (filters.field === 'dafa') { where.push('r.dafa_muqadma LIKE ?'); params.push(`%${tok}%`); }
+        else { where.push('(r.fir_number LIKE ? OR r.dafa_muqadma LIKE ?)'); params.push(`%${tok}%`, `%${tok}%`); }
+      }
     } else {
-      where.push(`(r.fir_number LIKE ? OR r.complainant_name LIKE ? OR r.police_station LIKE ?
+      where.push(`(r.fir_number LIKE ? OR r.complainant_name LIKE ? OR r.police_station LIKE ? OR r.dafa_muqadma LIKE ?
         OR EXISTS (SELECT 1 FROM fir_accused a WHERE a.fir_id = r.id AND a.accused_name LIKE ?)
         OR EXISTS (SELECT 1 FROM fir_complainants c WHERE c.fir_id = r.id AND c.name LIKE ?))`);
-      params.push(like, like, like, like, like);
+      params.push(like, like, like, like, like, like);
     }
   }
   if (filters.from) { where.push('r.fir_date >= ?'); params.push(filters.from); }
@@ -166,13 +223,19 @@ export async function searchFir(filters = {}) {
     if (filters.road === 'none') where.push('w.final_road_status IS NULL');
     else { where.push('w.final_road_status = ?'); params.push(filters.road); }
   }
+  if (filters.remand) {
+    // the newest custody entry of at least one accused has this type
+    const newest = `(SELECT p.type FROM court_proceedings p WHERE p.fir_accused_id = a.id AND p.cancelled_at IS NULL AND p.type <> 'hearing' ORDER BY p.order_date DESC, p.id DESC LIMIT 1)`;
+    where.push(`EXISTS (SELECT 1 FROM fir_accused a WHERE a.fir_id = r.id AND ${newest} = ?)`);
+    params.push(filters.remand);
+  }
   const sql = `SELECT r.*, w.report_173_category, w.report_173_status, w.front_desk_status, w.front_desk_date,
       w.prosecution_status, w.prosecution_date, w.final_road_status, w.final_road_date,
       (SELECT group_concat(a.accused_name, ', ') FROM fir_accused a WHERE a.fir_id = r.id) AS accused_names
     FROM fir_records r LEFT JOIN fir_workflow w ON w.fir_id = r.id
     ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-    ORDER BY r.id DESC LIMIT 500`;
-  return query(sql, params);
+    ORDER BY r.id DESC LIMIT ?`;
+  return query(sql, [...params, limit]);
 }
 
 export async function dashboardCounts() {

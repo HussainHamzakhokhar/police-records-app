@@ -3,9 +3,9 @@
 An offline Android app for keeping **FIR records** and **Police File / Misaal (مثل) records**.
 It works in **English and Urdu**. Tap the language button at the top of any screen to switch.
 
-- Runs 100% offline. The app has **no internet permission**, so records cannot leave the phone.
+- Works fully offline. The app has no internet permission, so Android itself blocks any connection.
 - Data is kept in a local **SQLite** database in the app's private storage.
-- The app only stores the records you type in. It does not investigate anything, make legal decisions, or upload data.
+- The app only stores the records you type in. It does not investigate anything, make legal decisions, or upload data by itself.
 
 Developed by HussainDevelopersCompany.
 
@@ -30,9 +30,16 @@ Steps:
 
 Requirements: Android 7.0 or newer.
 
-### Updating to a new version
-Install the new release APK over the old one. **Do not uninstall first**: uninstalling deletes all records on the phone.
-Make a backup (section 4) before every update, just in case.
+### Updating to version 2.0
+**Which version is on the phone now?** Look in Settings → About.
+
+| Now installed | What to do | Records |
+|---|---|---|
+| 1.1 / 1.2 **release** APK | Install the 2.0 release APK over it. **Do not uninstall.** | Kept and upgraded on first start |
+| **1.3 debug** (or any debug APK) | It was signed with a different key, so Android refuses to install over it. In 1.3: **Backup & Restore → Create Backup** and save the file to Downloads or Drive. Check that the file is there. Then uninstall 1.3, install 2.0, create the Admin account, and use **Backup & Restore → Choose Backup File**. | **Lost without that backup file** |
+
+On first start, 2.0 asks for an **Admin** name and PIN (and the old app PIN if there was one). If the only Admin forgets the PIN,
+it cannot be recovered, so keep a password-protected backup and consider adding a second Admin.
 
 > ⚠️ **Keep the `signing/` folder safe** (it holds `police-records-release.jks` and its password).
 > Every future update must be signed with this same key. Without it, Android will refuse the update and
@@ -42,12 +49,24 @@ Make a backup (section 4) before every update, just in case.
 
 ## 2. Using the app
 
-**Home screen:** two big options (FIR Record, Misaal Record), summary counts taken from the database,
-**Backup & Restore**, and **Settings**.
+**Dashboard:** totals, pending investigations, remand counts, production dates that are close or have passed, recent FIRs and
+court entries, and quick actions. Tap a number to open that list. The bottom bar opens FIR, Misaal, Accused, Reports and Settings.
+
+**Court and remand** (inside each FIR and Misaal record)
+- Every accused has their own history: physical remand, judicial remand, discharge, and court hearing. One order can be
+  saved for several accused at once, with a photo of the order.
+- Status and the next production date come from the newest entry that has not been cancelled. **Discharge is not an acquittal and does not close the FIR.**
+- Entries are never deleted. A correction keeps the old values in the change history. A cancelled entry (Admin, with a reason) stays visible.
+- A Misaal shows the history of the FIR with the same Muqadma number. If that FIR is not on the phone, accused can be named in the Misaal itself.
+- The single remand entry of older versions is still shown and printed where it was used.
+
+**Accused:** all accused with remand status and due dates, with search and filters.
+
+**Reports:** court entries, accused and remand status, production dates, and investigation status, as PDF (Admin: also CSV).
 
 **FIR Record**
 - *Enter Record*: Name of Police Station (نام تھانہ), FIR No., date, complainant (مدعی), as many accused (ملزم) as you need, investigation status,
-  arrest status, police and judicial remand, Section 173 report (Khana 2 / Khana 3 / Ikhraj), Arrest Pending stages
+  arrest status, Section 173 report (Khana 2 / Khana 3 / Ikhraj), Arrest Pending stages
   (Warrant, Ishtiharat, 512 Challan, Munshi), Road Baraye Front Desk, Prosecution Branch, and Final Road Status (Pending / Wapis).
 - You can save at **any stage**. Only an FIR No. or a complainant name is needed.
 - *Check Record*: search by FIR No., complainant, accused, or date range, and filter by investigation, arrest, or road status.
@@ -58,8 +77,13 @@ Make a backup (section 4) before every update, just in case.
   Tafteeshi Ke Pass, Afsaran-e-Bala Ke Pass, Adalat Mein, and Prosecution Branch Mein. Each status has its own date and remarks.
 - Search by Misaal No., Muqadma No., Police Station, date, or any of the four statuses.
 
-**Dates:** type them as DD-MM-YYYY (the dashes are added for you), or tap the calendar button.
-The app never fills in today's date by itself.
+**Dates:** type DD-MM-YYYY (dashes are added for you), or any short form: `5-1`, `5/1/26`, `050126`. Urdu digits work too.
+If the year is left out, the closest matching date is used. The full date with its weekday is shown underneath, so you can check it.
+There are also **Today** / **Yesterday** buttons (+1, +7, +14 days for the next production date) and a calendar.
+The app never fills in a date by itself.
+
+**Checks before saving:** the app lists unusual values, such as a CNIC without 13 digits, an incomplete phone number, an occurrence date
+after the FIR date, the same accused twice, or physical remand of more than 15 days in total. You can go back and fix them, or save as it is.
 
 **Print / PDF:** opens Android's print screen. Pick a printer, or choose **Save as PDF**. This works offline.
 
@@ -67,11 +91,18 @@ The app never fills in today's date by itself.
 
 ## 3. Settings
 - **Language:** English or اردو.
-- **PIN lock:** optional (the home screen reminds you until one is set), 4–8 digits. The app asks for the PIN when it opens,
-  after it has been in the background for more than a minute, and when you tap the 🔒 button on the home screen.
-  The PIN is stored only as a salted PBKDF2 hash (150,000 rounds). After 5 wrong PINs the app makes you wait
-  30 seconds, then longer after each further wrong PIN (up to 15 minutes). Changing or removing the PIN needs the current PIN.
-- **Screen protection:** screenshots and screen recording are blocked, and the app's content is hidden in the recent-apps screen. *If the PIN is forgotten, the only way back in is to reinstall the app and restore a backup.*
+- **Users:** the Admin adds people, sets new PINs, and disables accounts.
+
+  | | User | Admin |
+  |---|---|---|
+  | Add and edit records and court orders, scan, search, PDF, print | ✓ | ✓ |
+  | Delete a record, cancel a court entry | | ✓ |
+  | CSV export, backup, restore | | ✓ |
+  | Users, screenshots setting, demo records, full change history | | ✓ |
+- **Sign-in:** the app locks after more than a minute in the background. A half-filled form is still there when the same person signs in again.
+  After 5 wrong PINs it makes you wait 30 seconds, then longer (up to 15 minutes). PINs are stored only as salted PBKDF2 hashes.
+- **Screenshots and screen recording:** blocked for everyone. The Admin can allow them for Admins only or for everyone.
+- These rules protect the app's screens. They cannot stop someone photographing the phone, or a person with full control of a rooted phone.
 - **Demo records:** adds sample records marked `DEMO-…` so you can try the app, and removes them again.
 
 ---
@@ -79,17 +110,18 @@ The app never fills in today's date by itself.
 ## 4. Backup and restore (important)
 
 **Create a backup:** Home → Backup & Restore → **Create Backup** → choose a folder (Downloads, SD card, Google Drive…) → Save.
-The file is named `police_records_backup_YYYYMMDD_HHMMSS.db`. Every backup gets a new name, so older backups are never overwritten.
+You choose a password of 8 or more characters, and the file (`police_records_backup_….prb`) is encrypted with it (AES-256). **If the password is lost, nobody can open the file.**
 The screen shows when and where the last backup was saved.
 
 **Automatic backups:** each day, the first time the app opens, it saves a copy inside the app and keeps the last 7.
 These copies protect against mistakes, but they are **deleted if the app is uninstalled**. Make manual backups to another place regularly.
 
-**Restore:** Backup & Restore → **Choose Backup File** → pick a `.db` file. The app then:
+**Restore:** Backup & Restore → **Choose Backup File** → pick a `.prb` file and enter its password, or pick a `.db` file made by version 1. The app then:
 1. checks that the file is a valid Police Records database,
 2. shows how many records are in the backup and how many are on the phone now, and asks you to confirm,
 3. saves a safety copy of the current records (listed under automatic backups as `police_records_before_restore_…`),
-4. replaces the database, reopens it, and checks that the record counts match.
+4. replaces the database, reopens it, and checks that the record counts match,
+5. signs out. The backup brings its own user accounts, and the Admin who restored it can still sign in with the same PIN.
 
 **Moving records to another phone:** make a backup on the old phone, copy the file to the new phone, and restore it there.
 Phones do **not** sync with each other. Each phone has its own separate database.
@@ -97,6 +129,8 @@ Phones do **not** sync with each other. Each phone has its own separate database
 ---
 
 ## 5. For developers
+
+**Want to change something or add a feature? Start with [DEVELOPMENT.md](DEVELOPMENT.md).**
 
 **Stack:** React 18 + Vite + Tailwind CSS 3, Capacitor 8, `@capacitor-community/sqlite` 8.1, and a small native
 plugin (`PoliceNativePlugin.java`) for the Android file picker, database file copy, and printing.
@@ -108,10 +142,16 @@ src/
   db/database.js        connection, migrations, transactions
   db/firRepo.js         FIR save/load/search/delete, dashboard counts
   db/misaalRepo.js      Misaal save/load/search/delete
-  db/settingsRepo.js    PIN, demo data
-  screens/              Home, FirForm, FirSearch, FirView, Misaal*, Backup, Settings
-  print/templates.js    printable sheets + CSV
+  db/courtRepo.js       court orders, remand history, attachments
+  db/usersRepo.js       accounts, sign-in, capture setting
+  db/audit.js           change history
+  db/settingsRepo.js    settings, demo data
+  court/status.js       works out remand status and due dates
+  screens/              SignIn, Home, Fir*, Misaal*, Accused, Reports, Scan, Backup, Settings
+  print/templates.js    printable sheets, PDF + CSV
+  ocr/                  image clean-up, offline reader (Tesseract), field finder, review rules
   native/policeNative.js  JS bridge to the native plugin
+tests/                  run with: node --test tests/*.test.mjs
 native/                 master copies of the Java files (also in android/app/src/main/java/…)
 android/                Android Studio / Gradle project
 signing/                release key — DO NOT LOSE, DO NOT SHARE
@@ -119,16 +159,15 @@ signing/                release key — DO NOT LOSE, DO NOT SHARE
 
 **Database:** `police_records`. On the phone it is stored at
 `/data/data/pk.policerecords.app/databases/police_recordsSQLite.db` (the SQLite plugin adds the `SQLite.db` ending).
-Tables: `fir_records`, `fir_accused`, `fir_complainants` (extra complainants), `fir_workflow`, `misaal_records`,
-`misaal_movements`, `app_settings`. Foreign keys are on, related rows are saved in a single transaction,
+Main tables: `fir_records`, `fir_accused`, `fir_complainants` (extra complainants), `fir_workflow`, `misaal_records`,
+`misaal_movements`, `app_settings`, `users`, `misaal_accused`, `court_proceedings`, `court_attachments`, `audit_log`. Foreign keys are on, related rows are saved in a single transaction,
 every query is parameterized, and the most-searched columns are indexed. See `src/db/schema.js`.
 
 **Changing the database structure later:** add a new entry to `MIGRATIONS` in `src/db/schema.js` with the next
 version number. Never edit an old entry. Existing records are kept, and older backup files are upgraded automatically when restored.
 
-**Encryption:** the database is not encrypted. It sits in private app storage that other apps can't read, and Android
-cloud backup is turned off. A plain file also means backups can be checked and restored on any phone. If encryption is
-needed later, the SQLite plugin supports SQLCipher, but the backup and restore code would have to handle the key.
+**Encryption:** backup files are encrypted. The working database and the automatic daily copies inside the app are not; they sit in private
+app storage that other apps can't read, and Android cloud backup is turned off. Use a phone with a screen lock, which encrypts the phone's storage.
 
 **Build** (needs Node 18+, JDK 21, Android SDK):
 ```bash

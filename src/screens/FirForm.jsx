@@ -1,16 +1,21 @@
 import { useEffect, useState } from 'react';
-import { FileText, User, Users, Search, Gavel, Scale, Send, Flag, Plus, Trash2, CheckCircle2, ClipboardList, Save, ShieldAlert } from 'lucide-react';
+import { FileText, User, Users, Search, Gavel, Scale, Send, Flag, Plus, Trash2, CheckCircle2, ClipboardList, Save, ScanLine, ShieldAlert } from 'lucide-react';
 import { useLang } from '../i18n';
-import { Section, TextField, DateField, ChoiceCards, CheckRow } from '../components/ui';
-import { emptyFir, saveFir, getFir, firToForm } from '../db/firRepo';
+import { Section, TextField, DateField, ChoiceCards, CheckDialog, CheckRow, ConfirmDialog } from '../components/ui';
+import { emptyFir, saveFir, getFir, firToForm, findDuplicateFir } from '../db/firRepo';
 import { recNo } from '../utils/format';
+import { dateMessage } from '../utils/dates';
+import { cnicProblem, firWarnings, formatCnic, formatPhone, formatTime, phoneProblem, timeProblem } from '../utils/checks';
 import { getSetting, setSetting } from '../db/settingsRepo';
 
 export default function FirForm({ editId, onDone, nav, notify }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const [f, setF] = useState(emptyFir());
+  const [hadRemand, setHadRemand] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(null);
+  const [dupId, setDupId] = useState(null);
+  const [toCheck, setToCheck] = useState(null);
   const [loading, setLoading] = useState(!!editId);
 
   // new records start with the police station used last time (it can be changed)
@@ -22,7 +27,11 @@ export default function FirForm({ editId, onDone, nav, notify }) {
   useEffect(() => {
     if (!editId) return;
     getFir(editId).then((rec) => {
-      if (rec) setF(firToForm(rec));
+      if (rec) {
+        const form = firToForm(rec);
+        setHadRemand(!!(form.workflow.police_remand_status || form.workflow.judicial_remand_status));
+        setF(form);
+      }
       setLoading(false);
     });
   }, [editId]);
@@ -35,19 +44,25 @@ export default function FirForm({ editId, onDone, nav, notify }) {
   const addItem = (list, blank) => setF((p) => ({ ...p, [list]: [...p[list], blank] }));
   const removeItem = (list, i) => setF((p) => ({ ...p, [list]: p[list].filter((_, j) => j !== i) }));
 
-  async function onSave() {
+  async function onSave(allowDuplicate = false, checked = false) {
     if (!f.fir_number.trim() && !f.complainant_name.trim()) {
       notify(t('needSomething'), true);
       return;
     }
+    const found = checked ? [] : firWarnings(f);
+    if (found.length) { setToCheck(found); return; }
     setSaving(true);
     try {
+      const dup = allowDuplicate ? null : await findDuplicateFir(f.fir_number, f.police_station, editId);
+      if (dup) { setDupId(dup); return; }
       const id = await saveFir(f, editId || null);
       if (f.police_station.trim()) setSetting('last_police_station', f.police_station.trim()).catch(() => {});
       setSaved(id);
       window.scrollTo(0, 0);
     } catch (e) {
-      notify(`${t('saveFailed')}: ${e.message || e}`, true);
+      if (e.name === 'DateValidationError') notify(`${t('dateFixFirst')} — ${dateMessage(e.reason, lang)} (${e.value})`, true);
+      else if (e.code) notify(t(e.code), true);
+      else notify(`${t('saveFailed')}: ${e.message || e}`, true);
     } finally {
       setSaving(false);
     }
@@ -76,25 +91,44 @@ export default function FirForm({ editId, onDone, nav, notify }) {
 
   const inv = f.investigation_status;
   const arrested = f.arrest_status === 'arrested';
+  // version 1 kept one remand entry for the whole FIR; it stays visible and editable where it was used
+  const oldRemand = hadRemand || !!(w.police_remand_status || w.judicial_remand_status);
   const notArrested = f.arrest_status === 'not_arrested';
   const show173 = arrested || inv === 'completed';
   let step = 4;
 
   return (
     <div className="space-y-4 p-3 pb-28">
+      {!editId && (
+        <button className="btn-secondary w-full !border-sky-400 !text-sky-800" onClick={() => nav.push('scan', { kind: 'fir' })} data-testid="open-scan">
+          <ScanLine size={22} /> {t('scanButton')}
+        </button>
+      )}
       <p className="rounded-xl bg-sky-100 px-3 py-2 text-sm text-navy-800">{t('partialNote')}</p>
 
       <Section title={t('firBasic')} icon={<FileText size={20} />} step={1}>
         <TextField label={t('policeStation')} value={f.police_station} onChange={set('police_station')} />
-        <TextField label={t('firNumber')} value={f.fir_number} onChange={set('fir_number')} />
+        <TextField label={t('district')} value={f.district} onChange={set('district')} />
+        <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
+          <TextField label={t('firNumber')} value={f.fir_number} onChange={set('fir_number')} />
+          <TextField label={t('dafaMuqadma')} value={f.dafa_muqadma} onChange={set('dafa_muqadma')} placeholder={t('dafaPlaceholder')} />
+        </div>
         <DateField label={t('firDate')} value={f.fir_date} onChange={set('fir_date')} />
+        <TextField label={t('firTime')} value={f.fir_time} onChange={set('fir_time')} dir="ltr" format={formatTime} check={timeProblem} />
+        <DateField label={t('occurrenceDate')} value={f.occurrence_date} onChange={set('occurrence_date')} />
+        <TextField label={t('occurrenceTime')} value={f.occurrence_time} onChange={set('occurrence_time')} dir="ltr" format={formatTime} check={timeProblem} />
+        <TextField label={t('occurrencePlace')} value={f.occurrence_place} onChange={set('occurrence_place')} multiline />
+        <TextField label={t('incidentDescription')} value={f.incident_description} onChange={set('incident_description')} multiline rows={5} />
+        <TextField label={t('ioDetails')} value={f.io_details} onChange={set('io_details')} />
+        <TextField label={t('policeOfficials')} value={f.police_officials} onChange={set('police_officials')} multiline />
       </Section>
 
       <Section title={t('complainant')} icon={<User size={20} />} step={2}>
         <TextField label={t('complainantName')} value={f.complainant_name} onChange={set('complainant_name')} />
         <TextField label={t('fatherName')} value={f.complainant_father_name} onChange={set('complainant_father_name')} />
         <TextField label={t('address')} value={f.complainant_address} onChange={set('complainant_address')} multiline />
-        <TextField label={t('contact')} value={f.complainant_phone} onChange={set('complainant_phone')} type="tel" inputMode="tel" dir="ltr" />
+        <TextField label={t('contact')} value={f.complainant_phone} onChange={set('complainant_phone')} type="tel" inputMode="tel" dir="ltr" format={formatPhone} check={phoneProblem} />
+        <TextField label={t('cnic')} value={f.complainant_cnic} onChange={set('complainant_cnic')} inputMode="numeric" dir="ltr" format={formatCnic} check={cnicProblem} testId="fir-cnic" />
         {f.complainants.map((c, i) => (
           <div key={i} className="rounded-xl border-2 border-dashed border-sky-200 p-3 space-y-3">
             <div className="flex items-center justify-between">
@@ -104,7 +138,7 @@ export default function FirForm({ editId, onDone, nav, notify }) {
             <TextField label={t('complainantName')} value={c.name} onChange={(v) => setListItem('complainants', i, 'name', v)} />
             <TextField label={t('fatherName')} value={c.father_name} onChange={(v) => setListItem('complainants', i, 'father_name', v)} />
             <TextField label={t('address')} value={c.address} onChange={(v) => setListItem('complainants', i, 'address', v)} />
-            <TextField label={t('contact')} value={c.phone} onChange={(v) => setListItem('complainants', i, 'phone', v)} type="tel" inputMode="tel" dir="ltr" />
+            <TextField label={t('contact')} value={c.phone} onChange={(v) => setListItem('complainants', i, 'phone', v)} type="tel" inputMode="tel" dir="ltr" format={formatPhone} check={phoneProblem} />
           </div>
         ))}
         <button className="btn-ghost" onClick={() => addItem('complainants', { name: '', father_name: '', address: '', phone: '' })}>
@@ -124,7 +158,7 @@ export default function FirForm({ editId, onDone, nav, notify }) {
             <TextField label={t('accusedName')} value={a.accused_name} onChange={(v) => setListItem('accused', i, 'accused_name', v)} />
             <TextField label={t('accusedFather')} value={a.father_name} onChange={(v) => setListItem('accused', i, 'father_name', v)} />
             <TextField label={t('accusedAddress')} value={a.address} onChange={(v) => setListItem('accused', i, 'address', v)} multiline />
-            <TextField label={t('accusedContact')} value={a.phone} onChange={(v) => setListItem('accused', i, 'phone', v)} type="tel" inputMode="tel" dir="ltr" />
+            <TextField label={t('accusedContact')} value={a.phone} onChange={(v) => setListItem('accused', i, 'phone', v)} type="tel" inputMode="tel" dir="ltr" format={formatPhone} check={phoneProblem} />
           </div>
         ))}
         <button className="btn-ghost" onClick={() => addItem('accused', { accused_name: '', father_name: '', address: '', phone: '' })}>
@@ -152,8 +186,9 @@ export default function FirForm({ editId, onDone, nav, notify }) {
         </Section>
       )}
 
-      {inv && arrested && (
-        <Section title={`${t('policeRemand')} / ${t('judicialRemand')}`} icon={<Gavel size={20} />} step={++step}>
+      {inv && arrested && !oldRemand && <p className="flex gap-2 rounded-xl bg-sky-100 px-3 py-2 text-sm text-navy-800"><Gavel size={18} className="mt-0.5 shrink-0" />{t('remandNowPerAccused')}</p>}
+      {inv && arrested && oldRemand && (
+        <Section title={t('oldRemand')} icon={<Gavel size={20} />} step={++step}>
           <p className="font-bold text-navy-800">{t('policeRemand')}</p>
           <ChoiceCards
             value={w.police_remand_status}
@@ -250,10 +285,13 @@ export default function FirForm({ editId, onDone, nav, notify }) {
       </Section>
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 p-3 backdrop-blur safe-bottom">
-        <button className="btn-primary w-full text-lg" disabled={saving} onClick={onSave}>
+        <button className="btn-primary w-full text-lg" disabled={saving} onClick={() => onSave()}>
           <Save size={22} /> {saving ? t('saving') : editId ? t('updateRecord') : t('saveRecord')}
         </button>
       </div>
+      <ConfirmDialog open={!!dupId} title={t('dupTitle')} body={t('dupBody')} confirmLabel={t('dupSave')} cancelLabel={t('cancel')}
+        onCancel={() => setDupId(null)} onConfirm={() => { setDupId(null); onSave(true, true); }} />
+      <CheckDialog items={toCheck} onFix={() => setToCheck(null)} onSave={() => { setToCheck(null); onSave(false, true); }} />
     </div>
   );
 }

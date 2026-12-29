@@ -1,51 +1,33 @@
 import { useEffect, useState } from 'react';
-import { Languages, Lock, FlaskConical, Info } from 'lucide-react';
+import { DatabaseBackup, Languages, Lock, FlaskConical, Info } from 'lucide-react';
 import { useLang } from '../i18n';
 import { Section, TextField, ConfirmDialog } from '../components/ui';
-import { hasPin, setPin, removePin, checkPin, addDemoRecords, removeDemoRecords } from '../db/settingsRepo';
+import { addDemoRecords, removeDemoRecords } from '../db/settingsRepo';
+import { changeOwnPin, goodPin } from '../db/usersRepo';
+import { currentUser, isAdmin } from '../db/session';
+import AdminSettings from '../components/AdminSettings';
 import { PoliceNative } from '../native/policeNative';
 
-export default function Settings({ notify }) {
+export default function Settings({ nav, notify, onCapture, onSignOut }) {
   const { t, lang, setLang } = useLang();
-  const [pinOn, setPinOn] = useState(false);
-  const [editing, setEditing] = useState(false); // false | 'set' | 'remove'
+  const [editing, setEditing] = useState(false);
   const [cur, setCur] = useState('');
   const [p1, setP1] = useState('');
   const [p2, setP2] = useState('');
   const [info, setInfo] = useState(null);
   const [confirmDemoDel, setConfirmDemoDel] = useState(false);
-
-  useEffect(() => {
-    hasPin().then(setPinOn);
-    PoliceNative.dbInfo().then(setInfo).catch(() => {});
-  }, []);
-
+  const admin = isAdmin();
+  useEffect(() => { PoliceNative.dbInfo().then(setInfo).catch(() => {}); }, []);
+  const digits = (set) => (v) => set(v.replace(/\D/g, '').slice(0, 8));
   const close = () => { setEditing(false); setCur(''); setP1(''); setP2(''); };
 
-  // when a PIN is already set, the current PIN must be entered to change or remove it
-  async function currentPinOk() {
-    if (!pinOn) return true;
-    const r = await checkPin(cur);
-    if (r.ok) return true;
-    setCur('');
-    notify(r.waitMs ? `${t('tooManyTries')} ${Math.ceil(r.waitMs / 1000)}s` : t('wrongPin'), true);
-    return false;
-  }
-
   async function savePin() {
-    if (!/^\d{4,8}$/.test(p1)) return notify(t('pinShort'), true);
+    if (!goodPin(p1)) return notify(t('pinShort'), true);
     if (p1 !== p2) return notify(t('pinMismatch'), true);
-    if (!(await currentPinOk())) return;
-    await setPin(p1);
-    setPinOn(true); close();
-    notify(t('pinSaved'));
-  }
-
-  async function doRemovePin() {
-    if (!(await currentPinOk())) return;
-    await removePin();
-    setPinOn(false); close();
-    notify(t('pinRemoved'));
+    try { await changeOwnPin(cur, p1); close(); notify(t('pinSaved')); } catch (e) {
+      setCur('');
+      notify(e.waitMs ? `${t('tooManyTries')} ${Math.ceil(e.waitMs / 1000)}s` : t(e.code || e.message), true);
+    }
   }
 
   return (
@@ -57,52 +39,40 @@ export default function Settings({ notify }) {
         </div>
       </Section>
 
-      <Section title={t('pinTitle')} icon={<Lock size={20} />}>
-        <p className="text-[15px] text-slate-600">{t('pinDesc')}</p>
-        <p className={`font-bold ${pinOn ? 'text-emerald-700' : 'text-slate-500'}`}>{pinOn ? t('pinOn') : t('pinOff')}</p>
+      <Section title={t('myAccount')} icon={<Lock size={20} />}>
+        <p className="font-bold text-navy-900"><span dir="auto">{currentUser()?.name}</span> · {t(admin ? 'roleAdmin' : 'roleUser')}</p>
         {editing ? (
           <div className="space-y-3">
-            {pinOn && <TextField label={t('currentPin')} value={cur} onChange={(v) => setCur(v.replace(/\D/g, '').slice(0, 8))} type="password" inputMode="numeric" dir="ltr" />}
-            {editing === 'set' && (
-              <>
-                <TextField label={t('newPin')} value={p1} onChange={(v) => setP1(v.replace(/\D/g, '').slice(0, 8))} type="password" inputMode="numeric" dir="ltr" />
-                <TextField label={t('confirmPin')} value={p2} onChange={(v) => setP2(v.replace(/\D/g, '').slice(0, 8))} type="password" inputMode="numeric" dir="ltr" />
-              </>
-            )}
-            <div className="grid grid-cols-2 gap-2">
-              <button className="btn-secondary" onClick={close}>{t('cancel')}</button>
-              {editing === 'set'
-                ? <button className="btn-primary" onClick={savePin}>{t('setPin')}</button>
-                : <button className="btn-primary !bg-red-600" onClick={doRemovePin}>{t('removePin')}</button>}
-            </div>
+            {[['currentPin', cur, setCur], ['newPin', p1, setP1], ['confirmPin', p2, setP2]].map(([k, v, set]) => <TextField key={k} label={t(k)} value={v} onChange={digits(set)} type="password" inputMode="numeric" dir="ltr" />)}
+            <div className="grid grid-cols-2 gap-2"><button className="btn-secondary" onClick={close}>{t('cancel')}</button><button className="btn-primary" onClick={savePin}>{t('changePin')}</button></div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2">
-            <button className="btn-primary" onClick={() => setEditing('set')}>{pinOn ? t('changePin') : t('setPin')}</button>
-            {pinOn && <button className="btn-secondary" onClick={() => setEditing('remove')}>{t('removePin')}</button>}
-          </div>
+          <div className="grid grid-cols-2 gap-2"><button className="btn-secondary" onClick={() => setEditing(true)}>{t('changePin')}</button><button className="btn-secondary" onClick={onSignOut}>{t('signOut')}</button></div>
         )}
-        <p className="text-sm text-slate-500">{t('securityNote')}</p>
       </Section>
 
-      <Section title={t('demoTitle')} icon={<FlaskConical size={20} />}>
+      {admin && <AdminSettings notify={notify} onCapture={onCapture} />}
+      {admin && <button className="btn-secondary w-full" onClick={() => nav.push('backup')}><DatabaseBackup size={20} />{t('backupRestore')}</button>}
+
+
+      {admin && <Section title={t('demoTitle')} icon={<FlaskConical size={20} />}>
         <p className="text-[15px] text-slate-600">{t('demoDesc')}</p>
         <div className="grid grid-cols-2 gap-2">
           <button className="btn-secondary" onClick={async () => { try { await addDemoRecords(); notify(t('demoAdded')); } catch (e) { notify(e.message, true); } }}>{t('addDemo')}</button>
           <button className="btn-secondary !text-red-600" onClick={() => setConfirmDemoDel(true)}>{t('removeDemo')}</button>
         </div>
-      </Section>
+      </Section>}
 
       <Section title={t('about')} icon={<Info size={20} />}>
         <p className="text-[15px] text-slate-600">{t('aboutText')}</p>
-        <p className="text-sm text-slate-500">{t('version')}: 1.2</p>
+        <p className="text-sm text-slate-500">{t('version')}: 2.0</p>
         <p className="text-xs text-slate-400" dir="ltr">HussainDevelopersCompany</p>
         {info && <p className="break-all text-xs text-slate-400" dir="ltr">{t('dbLocation')}: {info.path}{info.size ? ` (${(info.size / 1024).toFixed(0)} KB)` : ''}</p>}
       </Section>
 
       <ConfirmDialog open={confirmDemoDel} danger title={t('removeDemo')} body="DEMO-…" confirmLabel={t('confirm')} cancelLabel={t('cancel')}
         onCancel={() => setConfirmDemoDel(false)}
-        onConfirm={async () => { setConfirmDemoDel(false); await removeDemoRecords(); notify(t('demoRemoved')); }} />
+        onConfirm={async () => { setConfirmDemoDel(false); try { await removeDemoRecords(); notify(t('demoRemoved')); } catch (e) { notify(t(e.code || e.message), true); } }} />
     </div>
   );
 }

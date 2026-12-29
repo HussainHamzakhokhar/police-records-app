@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CalendarDays, Check, Languages, X, Home } from 'lucide-react';
 import { useLang } from '../i18n';
-import { displayToIso, isoToDisplay, maskDate } from '../utils/format';
+import { isoToDisplay, maskDate } from '../utils/format';
+import { ANY_DATE, addDays, checkStoredDate, dateMessage, expandDate, longDate, today } from '../utils/dates';
 
 export function TopBar({ title, onBack, onHome, right }) {
   const { t, lang, setLang } = useLang();
@@ -66,40 +67,67 @@ export function Section({ title, icon, children, tone = 'default', step }) {
   );
 }
 
-export function TextField({ label, value, onChange, type = 'text', inputMode, multiline, placeholder, dir }) {
+// flag marks fields filled by document scanning: 'ok' | 'low' (please check) | 'missing'
+const FLAG_BORDER = { low: '!border-amber-400 !bg-amber-50', missing: '!border-red-300 !bg-red-50', ok: '!border-emerald-300' };
+const HINT_TONE = { low: 'text-amber-700', missing: 'text-red-600', ok: 'text-emerald-700' };
+
+export function TextField({ label, value, onChange, type = 'text', inputMode, multiline, rows, placeholder, dir, flag, hint, testId, format, check }) {
   const C = multiline ? 'textarea' : 'input';
+  const { t } = useLang();
+  const [focused, setFocused] = useState(false);
+  const before = useRef(null);
+  const problem = !focused && check ? check(value) : null;
   return (
     <label className="block">
       <span className="field-label">{label}</span>
       <C
-        className={`field-input ${multiline ? 'min-h-[84px]' : ''}`}
+        className={`field-input ${multiline ? 'min-h-[84px]' : ''} ${FLAG_BORDER[flag] || ''}`}
+        data-testid={testId}
+        rows={multiline ? rows : undefined}
         type={multiline ? undefined : type}
         inputMode={inputMode}
         value={value ?? ''}
         placeholder={placeholder}
         dir={dir || 'auto'}
         onChange={(e) => onChange(e.target.value)}
+        onFocus={check || format ? () => { before.current = value; setFocused(true); } : undefined}
+        onBlur={check || format ? () => {
+          setFocused(false);
+          if (format && value && value !== before.current && format(value) !== value) onChange(format(value));
+        } : undefined}
       />
+      {problem && <span className="mt-1 block text-xs font-semibold text-amber-700" role="status">{t(problem)}</span>}
+      {hint && <span className={`mt-1 block text-xs font-semibold ${HINT_TONE[flag] || HINT_TONE.ok}`}>{hint}</span>}
     </label>
   );
 }
 
 // Manual typing (DD-MM-YYYY) AND a calendar picker. Never pre-fills today's date.
-export function DateField({ label, value, onChange }) {
-  const { t } = useLang();
+// Future dates are refused. A wrong date stays visible (in red) until it is corrected.
+export function DateField({ label, value, onChange, flag, hint, allowFuture, from }) {
+  const max = allowFuture ? ANY_DATE : today();
+  const { t, lang } = useLang();
   const [text, setText] = useState(isoToDisplay(value));
-  const [bad, setBad] = useState(false);
   const pickerRef = useRef(null);
+  const [used, setUsed] = useState(false); // once opened, the line below keeps its height so that nothing jumps
   useEffect(() => {
     setText(isoToDisplay(value));
-    setBad(false);
   }, [value]);
 
   const commit = (txt) => {
-    if (!txt) { setBad(false); onChange(''); return; }
-    const iso = displayToIso(txt);
-    if (iso) { setBad(false); onChange(iso); } else setBad(true);
+    if (!txt) { onChange(''); return; }
+    const r = expandDate(txt, max);
+    onChange(r.ok ? r.iso : txt);
+    if (r.ok) setText(isoToDisplay(r.iso));
   };
+  const check = checkStoredDate(value, max);
+  const error = check.ok ? null : dateMessage(check.reason, lang);
+  // what the typed text will be understood as, shown before it is saved
+  const typed = text && text !== isoToDisplay(value) ? expandDate(text, max) : null;
+  const meant = typed ? (typed.ok ? typed.iso : null) : (check.ok && value) || null;
+  const now = today();
+  const base = from && checkStoredDate(from, ANY_DATE).ok ? from : now;
+  const quick = from !== undefined ? [1, 7, 14].map((n) => [`+${n} ${t(n === 1 ? 'day' : 'days')}`, addDays(base, n)]) : [[t('today'), now], [t('yesterday'), addDays(now, -1)]];
   const openPicker = () => {
     const el = pickerRef.current;
     if (!el) return;
@@ -108,7 +136,7 @@ export function DateField({ label, value, onChange }) {
   return (
     <div>
       <span className="field-label">{label}</span>
-      <div className={`flex items-stretch overflow-hidden rounded-xl border-2 bg-white ${bad ? 'border-red-500' : 'border-slate-200 focus-within:border-sky-500'}`}>
+      <div className={`flex items-stretch overflow-hidden rounded-xl border-2 bg-white ${error ? 'border-red-500' : flag && flag !== 'ok' ? 'border-amber-400 bg-amber-50' : 'border-slate-200 focus-within:border-sky-500'}`}>
         <input
           className="min-w-0 flex-1 bg-transparent px-3 py-3 text-base outline-none"
           dir="ltr"
@@ -116,13 +144,14 @@ export function DateField({ label, value, onChange }) {
           placeholder={t('datePlaceholder')}
           value={text}
           onChange={(e) => {
-            const v = maskDate(e.target.value);
+            const v = maskDate(e.target.value, text);
             setText(v);
             if (v.length === 10) commit(v);
             else if (v === '') commit('');
           }}
-          onFocus={(e) => e.target.select()}
-          onBlur={() => commit(text)}
+          onKeyDown={(e) => { if (e.key === 'Enter') commit(text); }}
+          onFocus={(e) => { setUsed(true); e.target.select(); }}
+          onBlur={() => { if (text !== isoToDisplay(value)) commit(text); }}
         />
         {text && (
           <button type="button" aria-label={t('clearDate')} onClick={() => { setText(''); commit(''); }} className="px-2 text-slate-400 active:text-red-500">
@@ -136,12 +165,21 @@ export function DateField({ label, value, onChange }) {
             type="date"
             tabIndex={-1}
             className="pointer-events-none absolute inset-0 opacity-0"
-            value={value || ''}
+            max={allowFuture ? undefined : max}
+            value={(check.ok && value) || ''}
             onChange={(e) => onChange(e.target.value)}
           />
         </button>
       </div>
-      {bad && <p className="mt-1 text-sm text-red-600">{t('invalidDate')} (DD-MM-YYYY)</p>}
+      {!error && (used || value) && (
+        <div className="mt-1 flex min-h-[34px] flex-wrap items-center gap-2 text-sm" data-testid="date-help">
+          {meant ? <span className="font-semibold text-emerald-700"><bdi>{longDate(meant, lang)}</bdi></span>
+            : text ? <span className="text-slate-500">{t('dateShort')}</span>
+              : quick.map(([label, iso]) => <button key={label} type="button" className="chip" onClick={() => onChange(iso)}>{label}</button>)}
+        </div>
+      )}
+      {error && <p className="mt-1 text-sm font-semibold text-red-600" role="alert">{error} (DD-MM-YYYY)</p>}
+      {!error && hint && <span className={`mt-1 block text-xs font-semibold ${HINT_TONE[flag] || HINT_TONE.ok}`}>{hint}</span>}
     </div>
   );
 }
@@ -236,5 +274,14 @@ export function KV({ label, value }) {
       <span className="text-sm text-slate-500">{label}</span>
       <span className={`text-end text-[15px] font-semibold ${empty ? 'text-slate-300' : 'text-navy-900'}`}>{empty ? t('dash') : value}</span>
     </div>
+  );
+}
+
+// Unusual values found before saving. The user can go back or save them as they are.
+export function CheckDialog({ items, onFix, onSave }) {
+  const { t } = useLang();
+  return (
+    <ConfirmDialog open={!!items?.length} title={t('chkTitle')} cancelLabel={t('chkFix')} confirmLabel={t('chkSave')} onCancel={onFix} onConfirm={onSave}
+      body={<ul className="max-h-[50vh] space-y-2 overflow-y-auto" data-testid="check-list">{(items || []).map((x, i) => <li key={i} className="rounded-xl bg-amber-50 px-3 py-2 text-amber-900">{t(x.msg)}{x.who ? <b className="block"><bdi>{x.who}</bdi></b> : null}</li>)}</ul>} />
   );
 }
