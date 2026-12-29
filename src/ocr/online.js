@@ -4,6 +4,7 @@
 import { getSetting, setSetting, deleteSetting } from '../db/settingsRepo';
 import { PoliceNative } from '../native/policeNative';
 import { toJpeg } from './image';
+import { requireAdmin } from '../db/session';
 
 const URL_KEY = 'ocr_server_url';
 const TOKEN = 'ocr_token';
@@ -53,6 +54,7 @@ export async function onlineConfig() {
   return value ? { url, token: value } : null;
 }
 export async function pairServer(address, code) {
+  requireAdmin();
   const url = cleanUrl(address);
   if (!url) throw new OnlineError('badAddress');
   const { token } = await call(url, '/v1/pair', { method: 'POST', body: String(code).trim() });
@@ -61,6 +63,7 @@ export async function pairServer(address, code) {
   return url;
 }
 export async function unpairServer() {
+  requireAdmin();
   await PoliceNative.secretDelete({ key: TOKEN });
   await deleteSetting(URL_KEY);
 }

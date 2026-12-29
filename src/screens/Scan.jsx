@@ -153,6 +153,7 @@ export default function Scan({ kind = 'fir', nav, notify }) {
       setSavedId(id); setStep('saved'); window.scrollTo(0, 0);
     } catch (e) {
       if (e.name === 'DateValidationError') notify(`${t('dateFixFirst')} — ${dateMessage(e.reason, lang)} (${e.value})`, true);
+      else if (e.code) notify(t(e.code), true);
       else notify(`${t('saveFailed')}: ${e.message || e}`, true);
     } finally { setSaving(false); }
   }

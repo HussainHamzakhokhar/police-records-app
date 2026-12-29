@@ -16,6 +16,16 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import android.view.View;
+import android.view.WindowManager;
+import java.io.BufferedInputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.PushbackInputStream;
+import java.nio.ByteBuffer;
+import java.security.SecureRandom;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
+import javax.crypto.spec.SecretKeySpec;
 import androidx.core.content.FileProvider;
 import java.io.ByteArrayOutputStream;
 import java.security.KeyStore;
@@ -250,16 +260,23 @@ public class PoliceNativePlugin extends Plugin {
             return;
         }
         Uri uri = result.getData().getData();
-        try (InputStream in = new FileInputStream(dbFile()); OutputStream out = getContext().getContentResolver().openOutputStream(uri, "wt")) {
-            copy(in, out);
-            String name = displayName(uri);
-            r.put("saved", true);
-            r.put("displayName", name);
-            r.put("location", friendlyLocation(uri, name));
-            call.resolve(r);
-        } catch (Exception e) {
-            call.reject("Backup failed: " + e.getMessage());
+        String password = call.getString("password", "");
+        if (password.length() < 8) {
+            call.reject("A backup password is required");
+            return;
         }
+        new Thread(() -> {
+            try (InputStream in = new BufferedInputStream(new FileInputStream(dbFile())); OutputStream out = getContext().getContentResolver().openOutputStream(uri, "wt")) {
+                encrypt(in, out, password);
+                String name = displayName(uri);
+                r.put("saved", true);
+                r.put("displayName", name);
+                r.put("location", friendlyLocation(uri, name));
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject("Backup failed: " + e.getMessage());
+            }
+        }).start();
     }
 
     // ---------------- save a text file (CSV export) ----------------
@@ -318,7 +335,19 @@ public class PoliceNativePlugin extends Plugin {
             call.reject("Could not read file: " + e.getMessage());
             return;
         }
-        JSObject r = validate(cand);
+        JSObject r;
+        if (isEncrypted(cand)) {
+            lockedFile().delete();
+            if (!cand.renameTo(lockedFile())) {
+                call.reject("Could not read file");
+                return;
+            }
+            r = new JSObject();
+            r.put("valid", false);
+            r.put("encrypted", true);
+        } else {
+            r = validate(cand); // a plain .db backup made by version 1
+        }
         r.put("displayName", displayName(uri));
         call.resolve(r);
     }
@@ -644,6 +673,115 @@ public class PoliceNativePlugin extends Plugin {
             } catch (Exception e) {
                 call.reject("This PDF could not be opened");
             }
+        }).start();
+    }
+
+    // ---------------- screenshots and screen recording ----------------
+    /** Blocked from the first moment (MainActivity); the app lifts this only when the Admin's setting allows it. */
+    @PluginMethod
+    public void setCapture(PluginCall call) {
+        boolean allowed = Boolean.TRUE.equals(call.getBoolean("allowed", false));
+        getActivity().runOnUiThread(() -> {
+            if (allowed) getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            else getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            call.resolve();
+        });
+    }
+
+    // ---------------- encrypted backup files ----------------
+    // "PRBACKUP1" | 16 bytes salt | 8 bytes nonce | chunks of [length][last?][AES-256-GCM data].
+    // The chunk number and the "last" mark are authenticated, so a shortened or reordered file is refused.
+    private static final byte[] MAGIC = "PRBACKUP1".getBytes(StandardCharsets.US_ASCII);
+    private static final int CHUNK = 256 * 1024;
+
+    private static SecretKey backupKey(String password, byte[] salt) throws Exception {
+        // HMAC-SHA1 is the only PBKDF2 variant present on every supported Android version (7.0+)
+        byte[] k = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(new PBEKeySpec(password.toCharArray(), salt, 400000, 256)).getEncoded();
+        return new SecretKeySpec(k, "AES");
+    }
+
+    private static Cipher chunkCipher(int mode, SecretKey key, byte[] nonce, int number, boolean last) throws Exception {
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(mode, key, new GCMParameterSpec(128, ByteBuffer.allocate(12).put(nonce).putInt(number).array()));
+        c.updateAAD(new byte[] { (byte) (last ? 1 : 0) });
+        return c;
+    }
+
+    private static void encrypt(InputStream in, OutputStream rawOut, String password) throws Exception {
+        byte[] salt = new byte[16], nonce = new byte[8];
+        SecureRandom random = new SecureRandom();
+        random.nextBytes(salt);
+        random.nextBytes(nonce);
+        SecretKey key = backupKey(password, salt);
+        DataOutputStream out = new DataOutputStream(rawOut);
+        out.write(MAGIC);
+        out.write(salt);
+        out.write(nonce);
+        PushbackInputStream src = new PushbackInputStream(in, 1);
+        byte[] buf = new byte[CHUNK];
+        for (int n = 0; ; n++) {
+            int len = 0, r;
+            while (len < CHUNK && (r = src.read(buf, len, CHUNK - len)) > 0) len += r;
+            int next = src.read();
+            boolean last = next < 0;
+            if (!last) src.unread(next);
+            byte[] data = chunkCipher(Cipher.ENCRYPT_MODE, key, nonce, n, last).doFinal(buf, 0, len);
+            out.writeInt(data.length);
+            out.writeBoolean(last);
+            out.write(data);
+            if (last) break;
+        }
+        out.flush();
+    }
+
+    private static void decrypt(InputStream rawIn, OutputStream out, String password) throws Exception {
+        DataInputStream in = new DataInputStream(rawIn);
+        byte[] magic = new byte[MAGIC.length], salt = new byte[16], nonce = new byte[8];
+        in.readFully(magic);
+        in.readFully(salt);
+        in.readFully(nonce);
+        SecretKey key = backupKey(password, salt);
+        for (int n = 0; ; n++) {
+            int len = in.readInt();
+            boolean last = in.readBoolean();
+            if (len < 16 || len > CHUNK + 16) throw new Exception("damaged");
+            byte[] data = new byte[len];
+            in.readFully(data);
+            out.write(chunkCipher(Cipher.DECRYPT_MODE, key, nonce, n, last).doFinal(data));
+            if (last) break;
+        }
+        out.flush();
+    }
+
+    private static boolean isEncrypted(File f) {
+        byte[] head = new byte[MAGIC.length];
+        try (DataInputStream in = new DataInputStream(new FileInputStream(f))) {
+            in.readFully(head);
+            return Arrays.equals(head, MAGIC);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private File lockedFile() {
+        return new File(getContext().getCacheDir(), "restore_candidate.prb");
+    }
+
+    @PluginMethod
+    public void unlockBackup(PluginCall call) {
+        new Thread(() -> {
+            JSObject r;
+            try (InputStream in = new BufferedInputStream(new FileInputStream(lockedFile())); OutputStream out = new FileOutputStream(candidateFile())) {
+                decrypt(in, out, call.getString("password", ""));
+                r = validate(candidateFile());
+                lockedFile().delete();
+            } catch (Exception e) {
+                candidateFile().delete();
+                r = new JSObject();
+                r.put("valid", false);
+                r.put("wrongPassword", true);
+            }
+            call.resolve(r);
         }).start();
     }
 

@@ -8,8 +8,10 @@ import { isoToDisplay, fileStamp, recNo } from '../utils/format';
 import { firSheet, toCsv, pdfName } from '../print/templates';
 import PdfSheet from '../components/PdfSheet';
 import { PoliceNative } from '../native/policeNative';
+import { isAdmin } from '../db/session';
+import { logExport } from '../db/audit';
 
-const blank = { field: '', text: '', from: '', to: '', investigation: '', arrest: '', road: '' };
+const blank = { field: '', text: '', from: '', to: '', investigation: '', arrest: '', road: '', remand: '' };
 let remembered = blank; // keeps the search when returning from View/Edit
 let searchedBefore = false; // results stay empty until the user searches
 
@@ -24,10 +26,11 @@ export function Select({ label, value, onChange, options }) {
   );
 }
 
-export default function FirSearch({ nav, notify }) {
+export default function FirSearch({ nav, notify, start }) {
   const { t, lang } = useLang();
   const L = makeLabels(t);
-  const [flt, setFlt] = useState(remembered);
+  // opened from a dashboard tile: show that list straight away
+  const [flt, setFlt] = useState(() => { if (start) { remembered = { ...blank, ...start }; searchedBefore = true; } return remembered; });
   useEffect(() => { remembered = flt; }, [flt]);
   const [rows, setRows] = useState(null);
   const reqId = useRef(0);
@@ -45,8 +48,8 @@ export default function FirSearch({ nav, notify }) {
 
   // re-run automatically when a filter changes (text uses the Search button / keyboard)
   // a filter change searches straight away; choosing a search type only re-searches if text is typed
-  const anyFilter = ['from','to','investigation','arrest','road'].some((k) => flt[k]);
-  useEffect(() => { if (mounted.current && (searchedBefore || anyFilter)) doSearch(); }, [flt.from, flt.to, flt.investigation, flt.arrest, flt.road]);
+  const anyFilter = ['from', 'to', 'investigation', 'arrest', 'road', 'remand'].some((k) => flt[k]);
+  useEffect(() => { if (mounted.current && (searchedBefore || anyFilter)) doSearch(); }, [flt.from, flt.to, flt.investigation, flt.arrest, flt.road, flt.remand]);
   useEffect(() => { if (mounted.current && flt.text.trim()) doSearch(); }, [flt.field]);
   useEffect(() => { mounted.current = true; }, []);
 
@@ -63,6 +66,7 @@ export default function FirSearch({ nav, notify }) {
       L.done(r.prosecution_status), L.road(r.final_road_status)]);
     try {
       const res = await PoliceNative.saveText({ filename: `fir_records_${fileStamp()}.csv`, mime: 'text/csv', text: toCsv(headers, data) });
+      if (res.saved) await logExport('FIR', rows.length);
       if (res.saved) notify(`${t('exportCsv')} ✓ ${res.displayName || ''}`);
     } catch (e) { notify(e.message, true); }
   };
@@ -71,7 +75,7 @@ export default function FirSearch({ nav, notify }) {
     <div className="space-y-3 p-3 pb-10">
       <div className="card space-y-3">
         <div className="grid grid-cols-4 gap-1.5">
-          {[['', t('all')], ['fir_number', t('byFirNo')], ['dafa', t('byDafa')], ['fir_dafa', t('byFirDafa')], ['complainant', t('byComplainant')], ['accused', t('byAccused')], ['police_station', t('byStation')]].map(([v, l]) => (
+          {[['', t('all')], ['fir_number', t('byFirNo')], ['dafa', t('byDafa')], ['fir_dafa', t('byFirDafa')], ['complainant', t('byComplainant')], ['accused', t('byAccused')], ['police_station', t('byStation')], ['court', t('byCourt')]].map(([v, l]) => (
             <button key={v} onClick={() => set('field')(v)}
               className={`rounded-lg px-1 py-2 text-xs font-bold leading-tight ${flt.field === v ? 'bg-navy-900 text-white' : 'bg-sky-50 text-navy-800'}`}>{l}</button>
           ))}
@@ -95,6 +99,8 @@ export default function FirSearch({ nav, notify }) {
               options={[{ value: '', label: t('all') }, { value: 'arrested', label: t('arrestedShort') }, { value: 'not_arrested', label: t('notArrestedShort') }]} />
             <Select label={t('finalRoad')} value={flt.road} onChange={set('road')}
               options={[{ value: '', label: t('all') }, { value: 'pending', label: t('roadPending') }, { value: 'wapis', label: t('roadWapisShort') }, { value: 'none', label: t('notSelected') }]} />
+            <Select label={t('custodyFilter')} value={flt.remand} onChange={set('remand')}
+              options={[{ value: '', label: t('all') }, ...['physical', 'judicial', 'discharge'].map((v) => ({ value: v, label: t(`type_${v}`) }))]} />
             <button className="btn-secondary w-full" onClick={() => { searchedBefore = false; reqId.current++; setFlt(blank); setRows(null); }}>{t('resetFilters')}</button>
           </div>
         )}
@@ -103,7 +109,7 @@ export default function FirSearch({ nav, notify }) {
       {rows && (
         <div className="flex items-center justify-between px-1">
           <b className="text-navy-900">{t('results')}: {rows.length}</b>
-          {rows.length > 0 && (
+          {rows.length > 0 && isAdmin() && (
             <button className="flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white" onClick={exportCsv}>
               <FileSpreadsheet size={16} /> {t('exportCsv')}
             </button>

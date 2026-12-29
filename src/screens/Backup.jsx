@@ -1,17 +1,21 @@
 import { useEffect, useState } from 'react';
 import { DatabaseBackup, Upload, History, Info } from 'lucide-react';
 import { useLang } from '../i18n';
-import { Section, ConfirmDialog } from '../components/ui';
+import { Section, ConfirmDialog, TextField } from '../components/ui';
 import { closeDb, getDb, isNative } from '../db/database';
 import { dashboardCounts } from '../db/firRepo';
 import { PoliceNative } from '../native/policeNative';
 import { fileStamp, stamp } from '../utils/format';
+import { keepAccount, logBackup, ownAccount } from '../db/usersRepo';
 
 // Backup metadata is kept outside the database so restoring an old file doesn't rewind it.
 const META_KEY = 'last_backup';
 
-export default function Backup({ notify }) {
+export default function Backup({ notify, onRestored }) {
   const { t } = useLang();
+  const [pw, setPw] = useState('');
+  const [pw2, setPw2] = useState('');
+  const [unlock, setUnlock] = useState(null); // password for an encrypted file that was picked
   const [busy, setBusy] = useState(false);
   const [meta, setMeta] = useState(() => JSON.parse(localStorage.getItem(META_KEY) || 'null'));
   const [autos, setAutos] = useState([]);
@@ -21,15 +25,19 @@ export default function Backup({ notify }) {
   useEffect(() => { loadAutos(); }, []);
 
   async function createBackup() {
+    if (pw.length < 8) return notify(t('encShort'), true);
+    if (pw !== pw2) return notify(t('encMismatch'), true);
+    await logBackup('backup');
     setBusy(true);
-    const filename = `police_records_backup_${fileStamp()}.db`;
+    const filename = `police_records_backup_${fileStamp()}.prb`;
     try {
       await closeDb(); // flush and release the file before copying
-      const res = await PoliceNative.saveDatabase({ filename });
+      const res = await PoliceNative.saveDatabase({ filename, password: pw });
       if (res.saved) {
         const m = { at: new Date().toISOString(), name: res.displayName || filename, location: res.location || '' };
         localStorage.setItem(META_KEY, JSON.stringify(m));
         setMeta(m);
+        setPw(''); setPw2('');
         notify(`${t('backupDone')}: ${m.name}`);
       } else notify(t('cancelled'));
     } catch (e) {
@@ -40,11 +48,14 @@ export default function Backup({ notify }) {
     }
   }
 
-  async function prepareRestore(source, name) {
+  async function prepareRestore(source, name, password) {
     setBusy(true);
     try {
-      const info = source === 'picked' ? await PoliceNative.pickBackup() : await PoliceNative.validateAuto({ name });
+      const info = password ? await PoliceNative.unlockBackup({ password }) : source === 'picked' ? await PoliceNative.pickBackup() : await PoliceNative.validateAuto({ name });
       if (info.cancelled) { notify(t('cancelled')); return; }
+      if (info.encrypted) { setUnlock(''); return; }
+      if (info.wrongPassword) { notify(t('encWrong'), true); return; }
+      setUnlock(null);
       if (!info.valid) { notify(`${t('invalidBackup')} ${info.error || ''}`, true); return; }
       const current = await dashboardCounts();
       setPending({ source, name, firCount: info.firCount, misaalCount: info.misaalCount, current });
@@ -57,14 +68,18 @@ export default function Backup({ notify }) {
     const p = pending;
     setPending(null);
     setBusy(true);
+    const me = await ownAccount();
+    let ok = false;
     try {
       await closeDb();
       await PoliceNative.restoreFrom({ source: p.source, name: p.name || '' });
+      ok = true;
     } catch (e) {
       notify(e.message || String(e), true);
     }
     try {
       await getDb(); // reopens (and upgrades an older backup's structure if needed)
+      if (ok) await keepAccount(me); // the Admin who restores can always sign in afterwards
       const c = await dashboardCounts();
       if (c.totalFir === p.firCount && c.totalMisaal === p.misaalCount) {
         notify(`${t('restoreDone')}: FIR ${c.totalFir} · Misaal ${c.totalMisaal}`);
@@ -76,6 +91,7 @@ export default function Backup({ notify }) {
     } finally {
       loadAutos();
       setBusy(false);
+      if (ok) onRestored();
     }
   }
 
@@ -90,12 +106,21 @@ export default function Backup({ notify }) {
           <div><b>{t('lastBackup')}:</b> <span dir="ltr">{meta ? stamp(meta.at) : t('never')}</span></div>
           {meta && <div className="break-all"><b>{t('lastBackupLoc')}:</b> <span dir="ltr">{meta.location || meta.name}</span></div>}
         </div>
-        <button className="btn-primary w-full" disabled={busy} onClick={createBackup}><DatabaseBackup size={22} />{t('createBackup')}</button>
+        <p className="text-sm text-slate-600">{t('encText')}</p>
+        <TextField label={t('encPassword')} type="password" dir="ltr" value={pw} onChange={setPw} testId="backup-pw" />
+        <TextField label={t('encRepeat')} type="password" dir="ltr" value={pw2} onChange={setPw2} testId="backup-pw2" />
+        <button className="btn-primary w-full" disabled={busy} onClick={createBackup} data-testid="backup-create"><DatabaseBackup size={22} />{t('createBackup')}</button>
       </Section>
 
       <Section title={t('restoreTitle')} icon={<Upload size={20} />}>
         <p className="text-[15px] text-slate-600">{t('restoreDesc')}</p>
         <button className="btn-secondary w-full" disabled={busy} onClick={() => prepareRestore('picked')}><Upload size={22} />{t('chooseBackup')}</button>
+        {unlock !== null && (
+          <div className="space-y-3 rounded-xl bg-sky-50 p-3">
+            <TextField label={t('encOpen')} type="password" dir="ltr" value={unlock} onChange={setUnlock} testId="restore-pw" />
+            <button className="btn-primary w-full" disabled={busy || !unlock} onClick={() => prepareRestore('picked', '', unlock)} data-testid="restore-unlock">{t('open')}</button>
+          </div>
+        )}
       </Section>
 
       <Section title={t('autoBackups')} icon={<History size={20} />}>

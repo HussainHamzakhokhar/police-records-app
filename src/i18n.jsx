@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
+import { en2, ur2 } from './strings-v2';
 
 // Every visible piece of text in the app lives here, in English and Urdu.
 // English labels keep the Urdu term alongside where the department uses it.
@@ -234,7 +235,7 @@ const en = {
   currentPin: 'Current PIN',
   lockNow: 'Lock now',
   noPinWarn: 'Records are not protected. Tap here to set a PIN.',
-  securityNote: "Screenshots and screen recording are allowed. Take care where you share them. After 5 wrong PINs the app makes you wait before trying again.",
+  securityNote: "Screenshots and screen recording are blocked unless the Admin allows them. After 5 wrong PINs the app makes you wait before trying again.",
   // v1.3: Dafa, document scan and PDF sharing
   dafaMuqadma: "Dafa / Muqadma Shiq",
   dafaPlaceholder: "302, 324, 34 PPC",
@@ -582,7 +583,7 @@ const ur = {
   currentPin: 'موجودہ پن',
   lockNow: 'ابھی لاک کریں',
   noPinWarn: 'ریکارڈ محفوظ نہیں ہے۔ پن لگانے کے لیے یہاں دبائیں۔',
-  securityNote: "اسکرین شاٹ اور اسکرین ریکارڈنگ کی اجازت ہے، انہیں شیئر کرتے وقت احتیاط کریں۔ ۵ غلط پن کے بعد دوبارہ کوشش کے لیے انتظار کرنا ہوگا۔",
+  securityNote: "اسکرین شاٹ اور اسکرین ریکارڈنگ بند ہے، جب تک ایڈمن اجازت نہ دے۔ ۵ غلط پن کے بعد دوبارہ کوشش کے لیے انتظار کرنا ہوگا۔",
   // v1.3: Dafa, document scan and PDF sharing
   dafaMuqadma: "دفعہ / مقدمہ شق",
   dafaPlaceholder: "302, 324, 34 PPC",
@@ -707,6 +708,8 @@ const ur = {
   onlineErr_noConsent: "اجازت نہیں دی گئی۔",
 };
 
+Object.assign(en, en2);
+Object.assign(ur, ur2);
 export const dictionaries = { en, ur };
 
 const LangContext = createContext({ lang: 'en', t: (k) => en[k] ?? k, setLang: () => {} });

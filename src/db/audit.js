@@ -1,5 +1,5 @@
 // The change history: who did what and when. Entries are only ever added.
-import { query, nowIso } from './database';
+import { query, transaction, nowIso } from './database';
 import { currentUser, requireAdmin } from './session';
 
 const same = (a, b) => (a ?? '') === (b ?? '') || String(a ?? '') === String(b ?? '');
@@ -19,4 +19,9 @@ export async function historyOf(entity, id) {
 export async function recentAudit(limit = 200) {
   requireAdmin();
   return (await query('SELECT * FROM audit_log ORDER BY id DESC LIMIT ?', [limit])).map(read);
+}
+// CSV exports and backups leave the app, so each one is recorded.
+export async function logExport(what, rows) {
+  requireAdmin();
+  await transaction((tx) => audit(tx, 'export', 'data', null, { what, rows }));
 }

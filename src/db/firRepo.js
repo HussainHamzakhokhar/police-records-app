@@ -179,7 +179,7 @@ export async function findDuplicateFir(firNumber, policeStation, exceptId = null
 }
 
 // filters: { field: 'fir_number'|'dafa'|'fir_dafa'|'complainant'|'accused'|'police_station', text, from, to, investigation, arrest, road }
-export async function searchFir(filters = {}) {
+export async function searchFir(filters = {}, limit = 500) {
   const where = [];
   const params = [];
   const text = clean(filters.text);
@@ -197,6 +197,9 @@ export async function searchFir(filters = {}) {
     } else if (filters.field === 'police_station') {
       where.push('r.police_station LIKE ?');
       params.push(like);
+    } else if (filters.field === 'court') {
+      where.push('EXISTS (SELECT 1 FROM court_proceedings p JOIN fir_accused a ON a.id = p.fir_accused_id WHERE a.fir_id = r.id AND p.cancelled_at IS NULL AND (p.court_name LIKE ? OR p.judge_name LIKE ? OR p.order_details LIKE ?))');
+      params.push(like, like, like);
     } else if (filters.field === 'dafa' || filters.field === 'fir_dafa') {
       for (const tok of dafaTokens(text)) {
         if (filters.field === 'dafa') { where.push('r.dafa_muqadma LIKE ?'); params.push(`%${tok}%`); }
@@ -220,13 +223,19 @@ export async function searchFir(filters = {}) {
     if (filters.road === 'none') where.push('w.final_road_status IS NULL');
     else { where.push('w.final_road_status = ?'); params.push(filters.road); }
   }
+  if (filters.remand) {
+    // the newest custody entry of at least one accused has this type
+    const newest = `(SELECT p.type FROM court_proceedings p WHERE p.fir_accused_id = a.id AND p.cancelled_at IS NULL AND p.type <> 'hearing' ORDER BY p.order_date DESC, p.id DESC LIMIT 1)`;
+    where.push(`EXISTS (SELECT 1 FROM fir_accused a WHERE a.fir_id = r.id AND ${newest} = ?)`);
+    params.push(filters.remand);
+  }
   const sql = `SELECT r.*, w.report_173_category, w.report_173_status, w.front_desk_status, w.front_desk_date,
       w.prosecution_status, w.prosecution_date, w.final_road_status, w.final_road_date,
       (SELECT group_concat(a.accused_name, ', ') FROM fir_accused a WHERE a.fir_id = r.id) AS accused_names
     FROM fir_records r LEFT JOIN fir_workflow w ON w.fir_id = r.id
     ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-    ORDER BY r.id DESC LIMIT 500`;
-  return query(sql, params);
+    ORDER BY r.id DESC LIMIT ?`;
+  return query(sql, [...params, limit]);
 }
 
 export async function dashboardCounts() {

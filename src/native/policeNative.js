@@ -30,6 +30,7 @@ const web = {
     return {};
   },
   async sharePdf() { throw new Error('Sharing works in the Android app only.'); },
+  async setCapture() { return {}; },
   async pdfPage() { throw new Error('PDF files can be opened in the Android app only.'); },
   async cleanTemp() { return {}; },
   async clearScanTemp() { return {}; },

@@ -10,6 +10,7 @@ import { getSetting, setSetting } from '../db/settingsRepo';
 export default function FirForm({ editId, onDone, nav, notify }) {
   const { t, lang } = useLang();
   const [f, setF] = useState(emptyFir());
+  const [hadRemand, setHadRemand] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(null);
   const [dupId, setDupId] = useState(null);
@@ -24,7 +25,11 @@ export default function FirForm({ editId, onDone, nav, notify }) {
   useEffect(() => {
     if (!editId) return;
     getFir(editId).then((rec) => {
-      if (rec) setF(firToForm(rec));
+      if (rec) {
+        const form = firToForm(rec);
+        setHadRemand(!!(form.workflow.police_remand_status || form.workflow.judicial_remand_status));
+        setF(form);
+      }
       setLoading(false);
     });
   }, [editId]);
@@ -52,6 +57,7 @@ export default function FirForm({ editId, onDone, nav, notify }) {
       window.scrollTo(0, 0);
     } catch (e) {
       if (e.name === 'DateValidationError') notify(`${t('dateFixFirst')} — ${dateMessage(e.reason, lang)} (${e.value})`, true);
+      else if (e.code) notify(t(e.code), true);
       else notify(`${t('saveFailed')}: ${e.message || e}`, true);
     } finally {
       setSaving(false);
@@ -81,6 +87,8 @@ export default function FirForm({ editId, onDone, nav, notify }) {
 
   const inv = f.investigation_status;
   const arrested = f.arrest_status === 'arrested';
+  // version 1 kept one remand entry for the whole FIR; it stays visible and editable where it was used
+  const oldRemand = hadRemand || !!(w.police_remand_status || w.judicial_remand_status);
   const notArrested = f.arrest_status === 'not_arrested';
   const show173 = arrested || inv === 'completed';
   let step = 4;
@@ -174,8 +182,9 @@ export default function FirForm({ editId, onDone, nav, notify }) {
         </Section>
       )}
 
-      {inv && arrested && (
-        <Section title={`${t('policeRemand')} / ${t('judicialRemand')}`} icon={<Gavel size={20} />} step={++step}>
+      {inv && arrested && !oldRemand && <p className="flex gap-2 rounded-xl bg-sky-100 px-3 py-2 text-sm text-navy-800"><Gavel size={18} className="mt-0.5 shrink-0" />{t('remandNowPerAccused')}</p>}
+      {inv && arrested && oldRemand && (
+        <Section title={t('oldRemand')} icon={<Gavel size={20} />} step={++step}>
           <p className="font-bold text-navy-800">{t('policeRemand')}</p>
           <ChoiceCards
             value={w.police_remand_status}

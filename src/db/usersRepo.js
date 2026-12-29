@@ -88,3 +88,18 @@ export async function setCaptureMode(mode) {
   await transaction((tx) => audit(tx, 'edit', 'settings', null, { screen_capture: [null, mode] }));
 }
 export const captureAllowed = (mode, user) => !!user && (mode === 'all' || (mode === 'admin' && user.role === 'admin'));
+
+// ---------- backup and restore ----------
+export async function logBackup(action) { requireAdmin(); await transaction((tx) => audit(tx, action, 'data', null, {})); }
+export async function ownAccount() { return (await query('SELECT * FROM users WHERE id = ?', [requireAdmin().id]))[0]; }
+// A backup brings its own accounts (or none, if it is from version 1). The Admin who restored it is added
+// or updated by name, so nobody is locked out, and an old app-wide PIN is no longer needed.
+export async function keepAccount(u) {
+  await transaction(async (tx) => {
+    const [same] = await tx.query('SELECT id FROM users WHERE name = ? COLLATE NOCASE', [u.name]);
+    if (same) await tx.run("UPDATE users SET role = 'admin', active = 1, pin_salt = ?, pin_hash = ?, fail_count = 0, lock_until = 0 WHERE id = ?", [u.pin_salt, u.pin_hash, same.id]);
+    else await tx.run("INSERT INTO users (name, role, pin_salt, pin_hash, created_at) VALUES (?, 'admin', ?, ?, ?)", [u.name, u.pin_salt, u.pin_hash, u.created_at]);
+    await audit(tx, 'restore', 'data', null, {});
+  });
+  await removePin();
+}

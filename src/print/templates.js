@@ -62,8 +62,28 @@ th { background: #e8f1fb; width: 38%; font-weight: bold; }
 .ids { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .ids span { white-space: nowrap; }
 .sp td { border: 0 !important; padding: 0 !important; }
+.small td, .small th { font-size: 10px; padding: 3px 4px; overflow-wrap: anywhere; }
 .story { border: 1px solid #b9c6d8; padding: 8px 10px; white-space: pre-wrap; font-family: 'NastaliqPrint', Arial, sans-serif; line-height: 2.1; }
 </style></head><body>${body}${PDF_PAGE_SCRIPT}</body></html>`;
+}
+
+// The court history of each accused. Cancelled entries are left out of printed sheets.
+function courtTables(people, t) {
+  const withEntries = (people || []).filter((p) => p.entries.some((e) => !e.cancelled_at));
+  if (!withEntries.length) return '';
+  const head = ['orderDate', 'orderType', 'courtName', 'judgeName', 'remandStartDate', 'remandEndDate', 'nextDate', 'orderDetails'];
+  return `<h2>${esc(t('courtTitle'))}</h2>` + withEntries.map((p) => `<p><b>${val(p.accused_name)}</b> — ${esc(t(`st_${p.status}`))}</p>
+    <table class="grid small"><tr>${head.map((k) => `<th>${esc(t(k).replace(/\s*\(.*\)/, ''))}</th>`).join('')}</tr>
+    ${p.entries.filter((e) => !e.cancelled_at).map((e) => `<tr><td>${d(e.order_date)}</td><td>${esc(t(`type_${e.type}`))}</td><td>${val(e.court_name)}</td><td>${val(e.judge_name)}</td><td>${d(e.start_date)}</td><td>${d(e.end_date)}</td><td>${d(e.next_date)}</td><td>${val([e.order_details, e.remarks].filter(Boolean).join(' — '))}</td></tr>`).join('')}</table>`).join('');
+}
+
+// A report: { title, note, head: [labels], rows: [[cells]] }
+export function listSheet({ title, note, head, rows: list }, t, lang) {
+  const body = `<div class="head"><div><div class="app">${esc(t('appName'))}</div><h1>${esc(title)}</h1><div>${esc(note || '')}</div></div>
+    <div class="meta">${stamp(new Date().toISOString())}<br>${esc(t('repRows'))}: ${list.length}</div></div>
+    <table class="grid small"><tr><th>#</th>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr>
+    ${list.map((r, i) => `<tr><td>${i + 1}</td>${r.map((c) => `<td>${val(c)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${head.length + 1}">—</td></tr>`}</table>`;
+  return shell(title, body, lang);
 }
 
 function rows(pairs) {
@@ -103,12 +123,13 @@ export function firSheet(fir, t, lang) {
   body += `<h2>${esc(t('accusedDetails'))}</h2><table class="grid"><tr><th>#</th><th>${esc(t('accusedName'))}</th><th>${esc(t('fatherName'))}</th><th>${esc(t('address'))}</th><th>${esc(t('contact'))}</th></tr>
     ${(fir.accused || []).map((a, i) => `<tr><td>${i + 1}</td><td>${val(a.accused_name)}</td><td>${val(a.father_name)}</td><td>${val(a.address)}</td><td>${val(a.phone)}</td></tr>`).join('') || '<tr><td colspan="5">—</td></tr>'}</table>`;
   if (fir.incident_description) body += `<h2>${esc(t('incidentDescription'))}</h2><div class="story" dir="auto">${esc(fir.incident_description)}</div>`;
+  body += courtTables(fir.court, t);
   const inv = [[t('invStatus'), val(L.inv(fir.investigation_status))]];
   if (fir.investigation_status === 'completed') inv.push([t('completionDate'), d(fir.completion_date)]);
   inv.push([t('arrestStatus'), val(L.arrest(fir.arrest_status))]);
   body += `<h2>${esc(t('invStatus'))}</h2>` + rows(inv);
-  if (arrested) {
-    body += `<h2>${esc(t('policeRemand'))} / ${esc(t('judicialRemand'))}</h2>` + rows([
+  if (arrested && (w.police_remand_status || w.judicial_remand_status)) {
+    body += `<h2>${esc(t('oldRemand'))}</h2>` + rows([
       [t('policeRemand'), val(L.remand(w.police_remand_status, 'police'))],
       [t('policeRemandDate'), d(w.police_remand_date)],
       [t('remandStart'), d(w.police_remand_start_date)],
@@ -163,6 +184,7 @@ export function misaalSheet(m, t, lang) {
     <tr><td>${esc(t('afsaran'))}</td><td>${esc(L.yesNo(mv.afsaran_bala_status))}</td><td>${d(mv.afsaran_bala_date)}</td><td>${val(mv.afsaran_bala_remarks)}</td></tr>
     <tr><td>${esc(t('adalat'))}${mv.court_name ? `<br><small>${esc(mv.court_name)}</small>` : ''}</td><td>${esc(L.yesNo(mv.court_status))}</td><td>${d(mv.court_date)}</td><td>${val(mv.court_remarks)}</td></tr>
     <tr><td>${esc(t('prosecutionMein'))}</td><td>${esc(L.yesNo(mv.prosecution_status))}</td><td>${d(mv.prosecution_date)}</td><td>${val(mv.prosecution_remarks)}</td></tr></table>`;
+  body += courtTables([...(m.firCourt || []), ...(m.court || [])], t);
   body += `<div class="foot"><div>${esc(t('appName'))} — ${stamp(new Date().toISOString())}</div><div class="sign">Signature / دستخط</div></div>`;
   return shell(`Misaal ${m.misaal_number || m.id}`, body, lang);
 }

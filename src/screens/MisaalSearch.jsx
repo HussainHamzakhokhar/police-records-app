@@ -7,6 +7,8 @@ import { isoToDisplay, fileStamp, recNo } from '../utils/format';
 import { misaalSheet, toCsv, pdfName } from '../print/templates';
 import PdfSheet from '../components/PdfSheet';
 import { PoliceNative } from '../native/policeNative';
+import { isAdmin } from '../db/session';
+import { logExport } from '../db/audit';
 import { Select } from './FirSearch';
 
 const blank = { field: '', text: '', from: '', to: '', tafteeshi: '', afsaran: '', court: '', prosecution: '' };
@@ -51,6 +53,7 @@ export default function MisaalSearch({ nav, notify }) {
       r.court_status ? t('yes') : t('no'), r.court_name, isoToDisplay(r.court_date), r.prosecution_status ? t('yes') : t('no'), isoToDisplay(r.prosecution_date)]);
     try {
       const res = await PoliceNative.saveText({ filename: `misaal_records_${fileStamp()}.csv`, mime: 'text/csv', text: toCsv(headers, data) });
+      if (res.saved) await logExport('Misaal', rows.length);
       if (res.saved) notify(`${t('exportCsv')} ✓ ${res.displayName || ''}`);
     } catch (e) { notify(e.message, true); }
   };
@@ -91,7 +94,7 @@ export default function MisaalSearch({ nav, notify }) {
       {rows && (
         <div className="flex items-center justify-between px-1">
           <b className="text-navy-900">{t('results')}: {rows.length}</b>
-          {rows.length > 0 && (
+          {rows.length > 0 && isAdmin() && (
             <button className="flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white" onClick={exportCsv}>
               <FileSpreadsheet size={16} /> {t('exportCsv')}
             </button>
