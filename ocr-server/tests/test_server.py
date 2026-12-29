@@ -13,7 +13,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from ocrserver.devices import Devices  # noqa: E402
 from ocrserver.jobs import RESULT_SECONDS, Busy, Jobs  # noqa: E402
-from ocrserver.layout import find_blocks  # noqa: E402
+from ocrserver.layout import find_blocks, straighten, tilt  # noqa: E402
 from ocrserver.waraq import Waraq, is_looping, prepare  # noqa: E402
 
 
@@ -69,6 +69,15 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual([k[0] for k in kinds].count("header"), 2)
         self.assertEqual([k[0] for k in kinds].count("footer"), 1)
         self.assertGreaterEqual([k[0] for k in kinds].count("story"), 1)
+
+    def test_tilted_page(self):
+        page = cv2.copyMakeBorder(form(), 60, 60, 60, 60, cv2.BORDER_CONSTANT, value=(255, 255, 255))
+        h, w = page.shape[:2]
+        for angle in (-2.0, 1.3):
+            turned = cv2.warpAffine(page, cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1), (w, h), borderValue=(255, 255, 255))
+            self.assertAlmostEqual(tilt(turned), -angle, delta=0.3)
+            cells = [b.row for b in find_blocks(straighten(turned)) if b.kind == "cell"]
+            self.assertEqual(cells, [1, 2, 3, 4, 5])
 
     def test_blank_page(self):
         self.assertEqual(find_blocks(np.full((800, 600, 3), 255, np.uint8)), [])

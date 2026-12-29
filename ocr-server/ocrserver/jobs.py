@@ -8,7 +8,7 @@ import secrets
 import threading
 import time
 
-from .layout import find_blocks, ink_mask, text_lines, to_gray
+from .layout import find_blocks, ink_mask, straighten, text_lines, to_gray
 
 RESULT_SECONDS = 300
 MAX_WAITING = 8
@@ -74,6 +74,7 @@ class Jobs:
             image, j["image"] = j["image"], None
             j["state"] = "reading"
         try:
+            image = straighten(image)
             blocks = find_blocks(image)
             j["total"] = len(blocks)
             ink = ink_mask(to_gray(image))
@@ -83,7 +84,9 @@ class Jobs:
                     return
                 x, y, w, h = b.box
                 lines = text_lines(ink, b.box)
-                height = sum(e - s for s, e in lines) / len(lines) if lines else None
+                tall = [e - s for s, e in lines]
+                tall = [t for t in tall if t >= 0.5 * max(tall)]  # specks do not count
+                height = sum(tall) / len(tall) if tall else None
                 text, conf = self.reader.read(image[y : y + h, x : x + w], height)
                 if text:
                     result.append({"kind": b.kind, "row": b.row, "role": b.role, "text": text, "conf": conf})

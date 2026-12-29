@@ -28,6 +28,32 @@ def ink_mask(gray):
     return cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, k, 15)
 
 
+def tilt(img):
+    """Angle in degrees of the page's ruled lines (0 when there are too few to be sure)."""
+    gray = to_gray(img)
+    k = min(1.0, 1100 / gray.shape[1])
+    small = cv2.resize(gray, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    ink = cv2.adaptiveThreshold(small, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 31, 10)
+    # keep only short level strokes: pieces of ruled lines survive this, most writing does not
+    ink = cv2.morphologyEx(ink, cv2.MORPH_OPEN, np.ones((1, 12), np.uint8))
+    w = ink.shape[1]
+    found = cv2.HoughLinesP(ink, 1, np.pi / 1440, threshold=w // 8, minLineLength=w // 5, maxLineGap=12)
+    if found is None:
+        return 0.0
+    angles = [float(np.degrees(np.arctan2(y2 - y1, x2 - x1))) for x1, y1, x2, y2 in found.reshape(-1, 4)]
+    angles = [a for a in angles if abs(a) < 8]
+    return float(np.median(angles)) if len(angles) >= 4 else 0.0
+
+
+def straighten(img):
+    angle = tilt(img)
+    if abs(angle) < 0.1:
+        return img
+    h, w = img.shape[:2]
+    turn = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1)
+    return cv2.warpAffine(img, turn, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+
+
 def straight_lines(ink):
     h, w = ink.shape
     joined = cv2.dilate(ink, np.ones((3, 3), np.uint8))
@@ -49,6 +75,8 @@ def find_cells(ink):
         if touches_edge or bw < w * 0.02 or bh < h * 0.012 or area < 0.6 * bw * bh:
             continue
         boxes.append((int(x), int(y), int(bw), int(bh)))
+    # a box around other boxes is the paper or an outer frame, not a cell
+    boxes = [b for b in boxes if not any(o is not b and b[0] <= o[0] and b[1] <= o[1] and b[0] + b[2] >= o[0] + o[2] and b[1] + b[3] >= o[1] + o[3] for o in boxes)]
     rows = []
     for b in sorted(boxes, key=lambda b: b[1] + b[3] / 2):
         mid = b[1] + b[3] / 2
@@ -89,7 +117,41 @@ def text_lines(ink, box):
             merged[-1][1] = b
         else:
             merged.append([a, b])
-    return [(y + a, y + b) for a, b in merged if b - a > 0.3 * tall]
+    out = []
+    for a, b in merged:
+        if b - a > 0.3 * tall:
+            out += split_touching(part, a, b)
+    return [(y + a, y + b) for a, b in out]
+
+
+def split_touching(part, a, b):
+    """Nastaliq lines often overlap, which makes several lines look like one tall one. They are separated at the
+    emptiest height between them, using the regular distance from line to line."""
+    height = b - a
+    if height < 60:
+        return [(a, b)]
+    dark = (part[a:b] > 0).sum(axis=1).astype(float)
+    dark = np.convolve(dark, np.ones(5) / 5, mode="same")
+    wave = dark - dark.mean()
+    similar = np.correlate(wave, wave, "full")[height - 1 :]
+    if similar[0] <= 0:
+        return [(a, b)]
+    similar /= similar[0]
+    low = max(24, part.shape[1] // 90)
+    peaks = [i for i in range(low, height * 2 // 3) if similar[i] == similar[max(0, i - 8) : i + 9].max() and similar[i] > 0.15]
+    if not peaks:
+        return [(a, b)]
+    step = peaks[0]
+    count = int(round(height / step))
+    if count < 2:
+        return [(a, b)]
+    cuts, at = [0], 0
+    while height - at > 1.5 * step:
+        lo, hi = int(at + 0.65 * step), int(min(height - 1, at + 1.35 * step))
+        at = lo + int(np.argmin(dark[lo:hi]))
+        cuts.append(at)
+    cuts.append(height)
+    return [(a + p, a + q) for p, q in zip(cuts, cuts[1:])]
 
 
 def crop_box(ink, x0, y0, x1, y1, pad):
