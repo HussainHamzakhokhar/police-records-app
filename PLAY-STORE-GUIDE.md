@@ -26,7 +26,7 @@ The file to upload is **`~/Desktop/PoliceRecords-APK/PoliceRecords-v1.2-PlayStor
 |---|---|
 | Privacy policy | A public web link to `PRIVACY-POLICY.md` (put it on any website first and add your email to it) |
 | Ads | No ads |
-| App access | All features available without login. If you use a PIN, say it's optional and off by default |
+| App access | The app asks for an Admin name and PIN on first start; say that the reviewer can choose any name and PIN |
 | Content rating | Fill in the questionnaire: Reference/Utility, no violence or graphic content → usually rated "Everyone" |
 | Target audience | 18+ |
 | Data safety | ⚠️ v2.0 has internet permission for the optional online OCR. Declare that scanned pages may be sent to the organisation's own server, with consent, and are not stored |
@@ -68,7 +68,8 @@ SEARCH, PRINT AND EXPORT
 PRIVATE AND SECURE
 • Works offline. A scanned page goes to your own server only if you agree
 • Records stay on your phone. Nothing is uploaded
-• Optional PIN lock with a wait after wrong attempts
+• Admin and User accounts with PIN sign-in
+• Court orders and remand history for each accused
 • Backup and restore to a file you choose
 
 Disclaimer: This is an independent record-keeping tool. It is not an official app of, and is not affiliated with, any government, police department or court. It only stores the information you type in.
@@ -77,7 +78,7 @@ Disclaimer: This is an independent record-keeping tool. It is not an official ap
 **Graphics you need** (Play Console → Main store listing):
 - App icon **512 × 512 PNG**
 - Feature graphic **1024 × 500 PNG**
-- At least **2 phone screenshots** (take them from the debug build or an emulator.)
+- At least **2 phone screenshots** (Settings → Screenshots → allow for Admin first, and use demo records only.)
 
 **Category:** Productivity · **Contact email:** your support email
 

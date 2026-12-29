@@ -1,6 +1,6 @@
 # Police Records App — Project Notes
 
-_Last updated: 5 December 2026 · Current version: **1.2** (versionCode 3)_
+_Last updated: 29 December 2026 · Current version: **2.0** (versionCode 6), branch `upgrade-v2`_
 _Developed by HussainDevelopersCompany_
 
 ## What this is
@@ -52,15 +52,23 @@ An offline Android app for police record keeping, in English and Urdu.
    restarting the app); current PIN needed to change/remove PIN; 🔒 Lock-now button and "set a PIN" reminder on home.
 3. Tested in Chrome: 20 automated checks (station save/search/view in FIR and Misaal, prefill, Urdu label, PIN rules).
 
+## Changes in v2.0 (requested December 2026)
+1. The v1.3 features were rebuilt from the v1.3 APK, because their source had been lost: Dafa, scanning, and PDF sharing.
+2. **Court and remand** inside FIR and Misaal: separate history for each accused, corrections and cancellations kept, photo of the order.
+3. **Admin/User accounts.** Screenshots and recording are blocked for everyone; only an Admin can allow them. Change history.
+4. New dashboard, navigation, Accused list, Reports, search by court and remand type.
+5. Password-encrypted backup files. Old `.db` backups can still be restored.
+6. Full-form FIR scanning on the phone, plus optional reading on your own Waraq server (`ocr-server/`).
+7. Database migrations 3 to 5 only add columns and tables; no old value is changed.
+
 ## Testing status
-- ✅ 31 automated checks passed in Chrome: saving, editing, search, filters, Urdu, PIN, date checks, the one-tick Misaal rule
-- ✅ The APK builds and is signed. It requests no permissions
-- ⏳ **Still to test on a real phone:** closing and reopening the app, restarting the phone, Create Backup → Restore, and Print / Save as PDF
+- Automated: `node --test tests/*.test.mjs` (data rules and upgrades from old databases) and browser checks of every main screen.
+- See the table at the end of this file for what has and has not been tested on Android.
 
 ## Differences from the original prompt
 - The database file on the phone is named `police_recordsSQLite.db` (the SQLite plugin adds that ending)
 - Arrest Pending stages appear automatically when "Accused Not Arrested" is selected
-- The database is not encrypted. It is in private app storage and Google cloud backup is off. This keeps backup files restorable on any phone
+- The working database is not encrypted (private app storage, Google cloud backup off). Backup files are encrypted
 - "Pending Roads" counts only FIRs marked Road Pending. "Files with Prosecution Branch" counts Misaal files only
 - If a half-filled entry form is open and you open a record from Check Record, the form is cleared
 

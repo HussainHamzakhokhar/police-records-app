@@ -29,6 +29,10 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [fatal, setFatal] = useState(null);
   const [user, setUser] = useState(null);
+  // who was using the app when it locked itself; their half-filled form waits behind the sign-in screen
+  const [away, setAway] = useState(null);
+  const lockedRef = useRef(true);
+  lockedRef.current = !user;
   const [toast, setToast] = useState(null);
   const bgAt = useRef(null);
   const stackRef = useRef(stack);
@@ -62,12 +66,12 @@ export default function App() {
     if (!isNative) return;
     const subs = [];
     CapApp.addListener('backButton', () => {
-      if (stackRef.current.length > 1) setStack((s) => s.slice(0, -1));
+      if (!lockedRef.current && stackRef.current.length > 1) setStack((s) => s.slice(0, -1));
       else CapApp.exitApp();
     }).then((h) => subs.push(h));
     CapApp.addListener('appStateChange', async ({ isActive }) => {
       if (!isActive) bgAt.current = Date.now();
-      else if (bgAt.current && Date.now() - bgAt.current > LOCK_AFTER_MS) { signOut(); setUser(null); }
+      else if (bgAt.current && Date.now() - bgAt.current > LOCK_AFTER_MS) { signOut(); setUser((u) => { if (u) setAway(u); return null; }); }
     }).then((h) => subs.push(h));
     return () => subs.forEach((h) => h.remove());
   }, []);
@@ -78,12 +82,22 @@ export default function App() {
 
   if (fatal) return <div className="p-6 text-red-700"><h1 className="text-xl font-bold">{t('dbError')}</h1><p className="mt-2 break-all">{fatal}</p></div>;
   if (!ready) return <div className="grid min-h-screen place-items-center bg-navy-900 text-white"><ShieldCheck size={56} className="animate-pulse text-sky-300" /></div>;
-  if (!user) return <SignIn onDone={(u) => { setUser(u); }} />;
+  const enter = (u) => {
+    if (!away || away.id !== u.id || away.role !== u.role) setStack([{ name: 'home', params: {} }]);
+    setAway(null);
+    setUser(u);
+  };
+  const person = user || away;
+  if (!person) return <SignIn onDone={enter} />;
+  const guarded = (screen) => (<>
+    <div className={user ? '' : 'hidden'} key="app">{screen}</div>
+    {!user && <SignIn onDone={enter} />}
+  </>);
 
   const top = stack[stack.length - 1];
   const p = top.params;
-  const common = { nav, notify, user };
-  const leave = () => { signOut(); setUser(null); setStack([{ name: 'home', params: {} }]); };
+  const common = { nav, notify, user: person };
+  const leave = () => { signOut(); setAway(null); setUser(null); setStack([{ name: 'home', params: {} }]); };
   const go = (name) => { setStack(name === 'home' ? [{ name: 'home', params: {} }] : [{ name: 'home', params: {} }, { name, params: {} }]); window.scrollTo(0, 0); };
   const root = NAV.find(([k]) => k === top.name)?.[0];
   // record screens have their own buttons at the bottom of the page
@@ -91,7 +105,7 @@ export default function App() {
   let content;
   let title = t('appName');
 
-  if (top.name === 'home') return <AppShell active="home" onGo={go} bottom><Home {...common} onSignOut={leave} /><Toast toast={toast} /></AppShell>;
+  if (top.name === 'home') return guarded(<AppShell active="home" onGo={go} bottom><Home {...common} onSignOut={leave} /><Toast toast={toast} /></AppShell>);
 
   if (top.name === 'fir' || top.name === 'misaal') {
     const isFir = top.name === 'fir';
@@ -117,10 +131,10 @@ export default function App() {
   else if (top.name === 'scan') { title = t('scanButton'); content = <Scan kind={p.kind} {...common} />; }
   else if (top.name === 'accused') { title = t('accusedTitle'); content = <Accused {...common} filter={p.filter} />; }
   else if (top.name === 'reports') { title = t('repTitle'); content = <Reports {...common} />; }
-  else if (top.name === 'backup' && user.role === 'admin') { title = t('backupRestore'); content = <Backup {...common} onRestored={leave} />; }
+  else if (top.name === 'backup' && person.role === 'admin') { title = t('backupRestore'); content = <Backup {...common} onRestored={leave} />; }
   else if (top.name === 'settings') { title = t('settings'); content = <Settings {...common} onCapture={applyCapture} onSignOut={leave} />; }
 
-  return (
+  return guarded(
     <AppShell active={root} onGo={go} bottom={bottom}>
       <TopBar title={title} onBack={nav.back} onHome={bottom ? null : nav.home} />
       <main className={`mx-auto ${['accused', 'reports'].includes(top.name) ? 'max-w-5xl' : 'max-w-3xl'}`}>{content}</main>

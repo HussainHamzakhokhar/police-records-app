@@ -64,7 +64,7 @@ export default function AdminSettings({ notify, onCapture }) {
       </Section>
       <Section title={t('captureTitle')} icon={<Camera size={20} />}>
         <p className="text-sm text-slate-600">{t('captureText')}</p>
-        <div data-testid="capture-mode"><ChoiceCards cols={3} value={mode} onChange={(v) => v && go(async () => { await setCaptureMode(v); setMode(v); await onCapture(); }, 'saved')} options={[{ value: 'off', label: t('captureOff') }, { value: 'admin', label: t('captureAdmin') }, { value: 'all', label: t('captureAll') }]} /></div>
+        <div data-testid="capture-mode"><ChoiceCards cols={1} value={mode} onChange={(v) => v && go(async () => { await setCaptureMode(v); setMode(v); await onCapture(); }, 'saved')} options={[{ value: 'off', label: t('captureOff') }, { value: 'admin', label: t('captureAdmin') }, { value: 'all', label: t('captureAll') }]} /></div>
       </Section>
       <Section title={t('auditTitle')} icon={<History size={20} />}>
         {log ? <AuditList rows={log} /> : <button className="btn-secondary w-full" onClick={() => go(async () => setLog(await recentAudit()))} data-testid="audit-show">{t('auditShow')}</button>}

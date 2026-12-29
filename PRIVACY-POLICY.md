@@ -8,7 +8,7 @@ _Developer: HussainDevelopersCompany_
 ## What data the app handles
 The app stores only the records that you type in or scan and confirm: police station name, FIR and Misaal numbers, dates,
 names, addresses and phone numbers of complainants and accused persons, case status and remarks.
-It also stores your app settings (language, and your PIN in hashed form).
+It also stores your app settings (language, and user names, and PINs in hashed form).
 
 ## Where the data is kept
 - All records are kept **only on your phone**, in the app's private storage.
@@ -31,11 +31,12 @@ Backup files, CSV exports and printed/PDF copies are created **only when you cho
 location that you pick. After that, you are responsible for keeping those files safe.
 
 ## Security
-You can set an optional PIN. It is stored only as a salted one-way hash. Screenshots and screen recording are
-currently allowed, so take care with them.
+Each person signs in with their own PIN, stored only as a salted one-way hash. Screenshots and screen recording are
+blocked unless your Admin allows them. Backup files are encrypted with a password you choose. The app keeps a change
+history on the phone (who added, edited, cancelled or deleted what).
 
 ## Deleting your data
-You can delete any record inside the app. Uninstalling the app deletes all of its records from the phone.
+An Admin can delete any record inside the app. The change history keeps a short note of the deletion. Uninstalling the app deletes all of its records from the phone.
 
 ## Children
 The app is meant for adults who keep official records. It is not directed at children.
