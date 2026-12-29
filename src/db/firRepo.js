@@ -1,5 +1,8 @@
 import { query, transaction, run, persistWeb, nowIso } from './database';
 import { assertDates } from '../utils/dates';
+import { audit, changes } from './audit';
+import { requireAdmin, requireUser } from './session';
+import { courtForFir } from './courtRepo';
 
 export const WORKFLOW_FIELDS = [
   'police_remand_status', 'police_remand_date', 'police_remand_start_date', 'police_remand_end_date',
@@ -51,6 +54,7 @@ export function emptyFir() {
 
 // Insert or update an FIR with its complainants, accused and workflow in ONE transaction.
 export async function saveFir(fir, id = null) {
+  requireUser();
   assertDates({
     ...Object.fromEntries(MAIN_DATES.map((f) => [f, fir[f]])),
     ...Object.fromEntries(WORKFLOW_DATES.map((f) => [f, fir.workflow[f]])),
@@ -64,6 +68,8 @@ export async function saveFir(fir, id = null) {
 
   return transaction(async (tx) => {
     let firId = id;
+    const old = firId ? (await tx.query('SELECT * FROM fir_records WHERE id = ?', [firId]))[0] : null;
+    const oldWf = firId ? (await tx.query('SELECT * FROM fir_workflow WHERE fir_id = ?', [firId]))[0] : null;
     if (firId) {
       await tx.run(
         `UPDATE fir_records SET ${MAIN_FIELDS.map((f) => `${f} = ?`).join(', ')}, updated_at = ? WHERE id = ?`,
@@ -90,7 +96,12 @@ export async function saveFir(fir, id = null) {
         await tx.run('INSERT INTO fir_accused (fir_id, accused_name, father_name, address, phone) VALUES (?, ?, ?, ?, ?)', [firId, ...vals]);
       }
     }
-    for (const oldId of before) if (!kept.has(oldId)) await tx.run('DELETE FROM fir_accused WHERE id = ?', [oldId]);
+    for (const oldId of before) {
+      if (kept.has(oldId)) continue;
+      const used = await tx.query('SELECT 1 AS x FROM court_proceedings WHERE fir_accused_id = ? LIMIT 1', [oldId]);
+      if (used.length) throw Object.assign(new Error('This accused has court history and cannot be removed.'), { code: 'accusedHasHistory' });
+      await tx.run('DELETE FROM fir_accused WHERE id = ?', [oldId]);
+    }
     for (const c of fir.complainants || []) {
       if (isBlankPerson(c)) continue;
       await tx.run(
@@ -110,6 +121,7 @@ export async function saveFir(fir, id = null) {
         [firId, ...wfVals],
       );
     }
+    await audit(tx, id ? 'edit' : 'create', 'fir', firId, id ? changes({ ...oldWf, ...old }, { ...Object.fromEntries(MAIN_FIELDS.map((f, i) => [f, mainVals[i]])), ...Object.fromEntries(WORKFLOW_FIELDS.map((f, i) => [f, wfVals[i]])) }) : { fir_number: clean(fir.fir_number) });
     return firId;
   });
 }
@@ -122,6 +134,7 @@ export async function getFir(id) {
   fir.complainants = await query('SELECT * FROM fir_complainants WHERE fir_id = ? ORDER BY id', [id]);
   const wf = await query('SELECT * FROM fir_workflow WHERE fir_id = ?', [id]);
   fir.workflow = wf[0] || emptyFir().workflow;
+  fir.court = await courtForFir(id);
   return fir;
 }
 
@@ -138,7 +151,13 @@ export function firToForm(fir) {
 }
 
 export async function deleteFir(id) {
+  requireAdmin();
   await transaction(async (tx) => {
+    const [r] = await tx.query('SELECT fir_number, police_station FROM fir_records WHERE id = ?', [id]);
+    const mine = 'SELECT p.id FROM court_proceedings p JOIN fir_accused a ON a.id = p.fir_accused_id WHERE a.fir_id = ?';
+    await tx.run(`DELETE FROM court_attachments WHERE proceeding_id IN (${mine})`, [id]);
+    await tx.run(`DELETE FROM court_proceedings WHERE id IN (${mine})`, [id]);
+    await audit(tx, 'delete', 'fir', id, r || {});
     await tx.run('DELETE FROM fir_accused WHERE fir_id = ?', [id]);
     await tx.run('DELETE FROM fir_complainants WHERE fir_id = ?', [id]);
     await tx.run('DELETE FROM fir_workflow WHERE fir_id = ?', [id]);

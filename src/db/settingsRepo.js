@@ -1,4 +1,6 @@
 import { query, run, persistWeb, transaction, nowIso } from './database';
+import { audit } from './audit';
+import { requireAdmin } from './session';
 import { saveFir, emptyFir } from './firRepo';
 import { saveMisaal, emptyMisaal } from './misaalRepo';
 
@@ -34,13 +36,20 @@ async function pbkdf2(pin, salt, rounds = PBKDF2_ROUNDS) {
   return hex(bits);
 }
 // constant-time string compare
-const sameHash = (a, b) => {
+export const sameHash = (a, b) => {
   if (!a || !b || a.length !== b.length) return false;
   let d = 0;
   for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return d === 0;
 };
 
+export async function hashPin(pin, salt = hex(crypto.getRandomValues(new Uint8Array(16)))) {
+  return { salt, hash: await pbkdf2(pin, salt) };
+}
+// how long to wait after this many wrong PINs in a row
+export const waitAfter = (fails) => (fails >= MAX_FREE_TRIES ? Math.min(MAX_WAIT_MS, BASE_WAIT_MS * 2 ** (fails - MAX_FREE_TRIES)) : 0);
+
+// The app-wide PIN of version 1.x. Version 2 uses it once, to check who may become the first Admin.
 export async function hasPin() {
   return !!(await getSetting('pin_hash'));
 }
@@ -83,11 +92,8 @@ export async function checkPin(pin) {
   }
   const fails = (Number(await getSetting('pin_fail_count')) || 0) + 1;
   await setSetting('pin_fail_count', String(fails));
-  let waitMs = 0;
-  if (fails >= MAX_FREE_TRIES) {
-    waitMs = Math.min(MAX_WAIT_MS, BASE_WAIT_MS * 2 ** (fails - MAX_FREE_TRIES));
-    await setSetting('pin_lock_until', String(Date.now() + waitMs));
-  }
+  const waitMs = waitAfter(fails);
+  if (waitMs) await setSetting('pin_lock_until', String(Date.now() + waitMs));
   return { ok: false, waitMs };
 }
 export async function removePin() {
@@ -96,6 +102,7 @@ export async function removePin() {
 
 // ---------- Demo records (clearly marked DEMO, fictional) ----------
 export async function addDemoRecords() {
+  requireAdmin();
   const f1 = emptyFir();
   Object.assign(f1, {
     fir_number: 'DEMO-001/2026', fir_date: '2026-01-10', complainant_name: 'DEMO Complainant One',
@@ -142,10 +149,17 @@ export async function addDemoRecords() {
 }
 
 export async function removeDemoRecords() {
+  requireAdmin();
   await transaction(async (tx) => {
     // children are removed explicitly as well as through ON DELETE CASCADE
     const firs = await tx.query("SELECT id FROM fir_records WHERE fir_number LIKE 'DEMO-%'");
+    const wipeCourt = async (table, parent, id) => {
+      const mine = `SELECT p.id FROM court_proceedings p JOIN ${table}_accused a ON a.id = p.${table}_accused_id WHERE a.${parent} = ?`;
+      await tx.run(`DELETE FROM court_attachments WHERE proceeding_id IN (${mine})`, [id]);
+      await tx.run(`DELETE FROM court_proceedings WHERE id IN (${mine})`, [id]);
+    };
     for (const { id } of firs) {
+      await wipeCourt('fir', 'fir_id', id);
       await tx.run('DELETE FROM fir_accused WHERE fir_id = ?', [id]);
       await tx.run('DELETE FROM fir_complainants WHERE fir_id = ?', [id]);
       await tx.run('DELETE FROM fir_workflow WHERE fir_id = ?', [id]);
@@ -153,9 +167,12 @@ export async function removeDemoRecords() {
     }
     const ms = await tx.query("SELECT id FROM misaal_records WHERE misaal_number LIKE 'DEMO-%'");
     for (const { id } of ms) {
+      await wipeCourt('misaal', 'misaal_id', id);
+      await tx.run('DELETE FROM misaal_accused WHERE misaal_id = ?', [id]);
       await tx.run('DELETE FROM misaal_movements WHERE misaal_id = ?', [id]);
       await tx.run('DELETE FROM misaal_records WHERE id = ?', [id]);
     }
+    await audit(tx, 'delete', 'demo', null, { fir: firs.length, misaal: ms.length });
   });
 }
 

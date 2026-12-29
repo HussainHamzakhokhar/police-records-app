@@ -1,5 +1,8 @@
 import { query, transaction, nowIso } from './database';
 import { assertDates } from '../utils/dates';
+import { audit, changes } from './audit';
+import { requireAdmin, requireUser } from './session';
+import { courtForFir, courtForMisaal, linkedFir } from './courtRepo';
 
 const MAIN_FIELDS = ['police_station', 'misaal_number', 'muqadma_number', 'record_date', 'subject', 'remarks'];
 export const MOVEMENT_FIELDS = [
@@ -26,6 +29,7 @@ export function emptyMisaal() {
 }
 
 export async function saveMisaal(rec, id = null) {
+  requireUser();
   assertDates({
     record_date: rec.record_date,
     ...Object.fromEntries(MOVEMENT_FIELDS.filter((f) => f.endsWith('_date')).map((f) => [`movements.${f}`, rec.movements[f]])),
@@ -35,6 +39,7 @@ export async function saveMisaal(rec, id = null) {
   const mvVals = MOVEMENT_FIELDS.map((f) => (CHECKBOX.has(f) ? (rec.movements[f] ? 1 : 0) : clean(rec.movements[f])));
   return transaction(async (tx) => {
     let mid = id;
+    const old = id ? { ...(await tx.query('SELECT * FROM misaal_movements WHERE misaal_id = ?', [id]))[0], ...(await tx.query('SELECT * FROM misaal_records WHERE id = ?', [id]))[0] } : null;
     if (mid) {
       await tx.run(`UPDATE misaal_records SET ${MAIN_FIELDS.map((f) => `${f} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, [...mainVals, now, mid]);
     } else {
@@ -53,6 +58,8 @@ export async function saveMisaal(rec, id = null) {
         [mid, ...mvVals],
       );
     }
+    const now2 = { ...Object.fromEntries(MOVEMENT_FIELDS.map((f, i) => [f, mvVals[i]])), ...Object.fromEntries(MAIN_FIELDS.map((f, i) => [f, mainVals[i]])) };
+    await audit(tx, id ? 'edit' : 'create', 'misaal', mid, id ? changes(old, now2) : { misaal_number: clean(rec.misaal_number) });
     return mid;
   });
 }
@@ -63,6 +70,10 @@ export async function getMisaal(id) {
   const rec = rows[0];
   const mv = await query('SELECT * FROM misaal_movements WHERE misaal_id = ?', [id]);
   rec.movements = mv[0] || emptyMisaal().movements;
+  // court history: from the matching FIR record when there is one, plus anything entered directly here
+  rec.fir = await linkedFir(rec);
+  rec.firCourt = rec.fir ? await courtForFir(rec.fir.id) : [];
+  rec.court = await courtForMisaal(id);
   return rec;
 }
 
@@ -74,7 +85,14 @@ export function misaalToForm(rec) {
 }
 
 export async function deleteMisaal(id) {
+  requireAdmin();
   await transaction(async (tx) => {
+    const [r] = await tx.query('SELECT misaal_number, muqadma_number FROM misaal_records WHERE id = ?', [id]);
+    const mine = 'SELECT p.id FROM court_proceedings p JOIN misaal_accused a ON a.id = p.misaal_accused_id WHERE a.misaal_id = ?';
+    await tx.run(`DELETE FROM court_attachments WHERE proceeding_id IN (${mine})`, [id]);
+    await tx.run(`DELETE FROM court_proceedings WHERE id IN (${mine})`, [id]);
+    await tx.run('DELETE FROM misaal_accused WHERE misaal_id = ?', [id]);
+    await audit(tx, 'delete', 'misaal', id, r || {});
     await tx.run('DELETE FROM misaal_movements WHERE misaal_id = ?', [id]);
     await tx.run('DELETE FROM misaal_records WHERE id = ?', [id]);
   });

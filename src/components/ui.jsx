@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CalendarDays, Check, Languages, X, Home } from 'lucide-react';
 import { useLang } from '../i18n';
 import { isoToDisplay, maskDate } from '../utils/format';
-import { checkStoredDate, dateMessage, parseTypedDate, today } from '../utils/dates';
+import { ANY_DATE, checkStoredDate, dateMessage, parseTypedDate, today } from '../utils/dates';
 
 export function TopBar({ title, onBack, onHome, right }) {
   const { t, lang, setLang } = useLang();
@@ -94,7 +94,8 @@ export function TextField({ label, value, onChange, type = 'text', inputMode, mu
 
 // Manual typing (DD-MM-YYYY) AND a calendar picker. Never pre-fills today's date.
 // Future dates are refused. A wrong date stays visible (in red) until it is corrected.
-export function DateField({ label, value, onChange, flag, hint }) {
+export function DateField({ label, value, onChange, flag, hint, allowFuture }) {
+  const max = allowFuture ? ANY_DATE : today();
   const { t, lang } = useLang();
   const [text, setText] = useState(isoToDisplay(value));
   const pickerRef = useRef(null);
@@ -104,10 +105,10 @@ export function DateField({ label, value, onChange, flag, hint }) {
 
   const commit = (txt) => {
     if (!txt) { onChange(''); return; }
-    const r = parseTypedDate(txt);
+    const r = parseTypedDate(txt, max);
     onChange(r.ok ? r.iso : txt);
   };
-  const check = checkStoredDate(value);
+  const check = checkStoredDate(value, max);
   const error = check.ok ? null : dateMessage(check.reason, lang);
   const openPicker = () => {
     const el = pickerRef.current;
@@ -145,7 +146,7 @@ export function DateField({ label, value, onChange, flag, hint }) {
             type="date"
             tabIndex={-1}
             className="pointer-events-none absolute inset-0 opacity-0"
-            max={today()}
+            max={allowFuture ? undefined : max}
             value={(check.ok && value) || ''}
             onChange={(e) => onChange(e.target.value)}
           />

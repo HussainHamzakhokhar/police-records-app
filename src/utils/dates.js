@@ -26,7 +26,7 @@ export function parseTypedDate(text, max = today()) {
   const m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(String(text ?? '').trim());
   if (!m) return { ok: false, reason: 'format' };
   const iso = `${Number(m[3])}-${pad(Number(m[2]))}-${pad(Number(m[1]))}`;
-  if (Number(m[3]) < 1900) return { ok: false, reason: 'range' };
+  if (Number(m[3]) < 1900 || Number(m[3]) > 2100) return { ok: false, reason: 'range' };
   if (!isRealIso(iso)) return { ok: false, reason: 'invalid' };
   if (iso > max) return { ok: false, reason: 'future' };
   return { ok: true, iso };
@@ -39,7 +39,7 @@ export function checkStoredDate(value, max = today()) {
     return { ok: false, reason: r.ok ? 'format' : r.reason };
   }
   if (!isRealIso(value)) return { ok: false, reason: 'invalid' };
-  if (Number(value.slice(0, 4)) < 1900) return { ok: false, reason: 'range' };
+  if (Number(value.slice(0, 4)) < 1900 || Number(value.slice(0, 4)) > 2100) return { ok: false, reason: 'range' };
   if (value > max) return { ok: false, reason: 'future' };
   return { ok: true };
 }
@@ -61,9 +61,17 @@ export class DateValidationError extends Error {
     this.reason = reason;
   }
 }
+// Court dates (next hearing, end of remand) may be in the future.
+export const ANY_DATE = '9999-12-31';
+export function addDays(iso, days) {
+  if (!isRealIso(iso)) return '';
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + Number(days));
+  return d.toISOString().slice(0, 10);
+}
+
 // Last check before anything is written to the database.
-export function assertDates(fields) {
-  const max = today();
+export function assertDates(fields, max = today()) {
   for (const [field, raw] of Object.entries(fields)) {
     const value = typeof raw === 'string' ? raw.trim() : raw;
     const r = checkStoredDate(value, max);
