@@ -23,33 +23,43 @@ function values(p) {
   assertDates({ end_date: v.end_date, next_date: v.next_date }, ANY_DATE);
   return v;
 }
+// one file, a list of files (the pages of a PDF), or nothing
+const list = (files) => (Array.isArray(files) ? files : files ? [files] : []);
+async function addAttachments(tx, id, files) {
+  for (const f of list(files)) await addAttachment(tx, id, f);
+}
 async function addAttachment(tx, id, file) {
-  if (!file) return;
   if (file.data.length > MAX_ATTACHMENT) throw Object.assign(new Error('too large'), { code: 'attachTooLarge' });
   await tx.run('INSERT INTO court_attachments (proceeding_id, name, mime, data, created_at) VALUES (?, ?, ?, ?, ?)', [id, clean(file.name), file.mime, file.data, nowIso()]);
 }
 
 // owner: 'fir' or 'misaal'. The same order can be entered for several accused at once; each gets their own entry.
 export async function addProceedings(owner, accusedIds, p, attachment = null) {
+  requireUser();
+  values(p);
+  return transaction((tx) => insertProceedings(tx, owner, accusedIds, p, attachment));
+}
+// Used inside a transaction that is already open, for example while a new FIR is being saved.
+export async function insertProceedings(tx, owner, accusedIds, p, attachment = null) {
   const user = requireUser();
   const v = values(p);
   if (!accusedIds.length) throw Object.assign(new Error('no accused'), { code: 'courtNeedAccused' });
   const column = owner === 'misaal' ? 'misaal_accused_id' : 'fir_accused_id';
-  return transaction(async (tx) => {
-    const ids = [];
-    for (const accusedId of accusedIds) {
-      const now = nowIso();
-      const r = await tx.run(
-        `INSERT INTO court_proceedings (${column}, ${FIELDS.join(', ')}, created_at, created_by, updated_at, updated_by) VALUES (?, ${FIELDS.map(() => '?').join(', ')}, ?, ?, ?, ?)`,
-        [accusedId, ...FIELDS.map((f) => v[f]), now, user.name, now, user.name]);
-      const id = r.changes.lastId;
-      await addAttachment(tx, id, attachment);
-      await audit(tx, 'create', 'court', id, { type: v.type, order_date: v.order_date });
-      ids.push(id);
-    }
-    return ids;
-  });
+  const ids = [];
+  for (const accusedId of accusedIds) {
+    const now = nowIso();
+    const r = await tx.run(
+      `INSERT INTO court_proceedings (${column}, ${FIELDS.join(', ')}, created_at, created_by, updated_at, updated_by) VALUES (?, ${FIELDS.map(() => '?').join(', ')}, ?, ?, ?, ?)`,
+      [accusedId, ...FIELDS.map((f) => v[f]), now, user.name, now, user.name]);
+    const id = r.changes.lastId;
+    await addAttachments(tx, id, attachment);
+    await audit(tx, 'create', 'court', id, { type: v.type, order_date: v.order_date });
+    ids.push(id);
+  }
+  return ids;
 }
+// Throws the same errors as saving would, without saving.
+export const validateProceeding = (p) => { values(p); };
 export async function updateProceeding(id, p, attachment = null) {
   const user = requireUser();
   const v = values(p);
@@ -57,8 +67,8 @@ export async function updateProceeding(id, p, attachment = null) {
     const [old] = await tx.query('SELECT * FROM court_proceedings WHERE id = ?', [id]);
     if (!old || old.cancelled_at) throw Object.assign(new Error('cancelled'), { code: 'courtCancelled' });
     await tx.run(`UPDATE court_proceedings SET ${FIELDS.map((f) => `${f} = ?`).join(', ')}, updated_at = ?, updated_by = ? WHERE id = ?`, [...FIELDS.map((f) => v[f]), nowIso(), user.name, id]);
-    await addAttachment(tx, id, attachment);
-    await audit(tx, 'edit', 'court', id, { ...changes(old, v), ...(attachment ? { attachment: [null, attachment.name || 'photo'] } : {}) });
+    await addAttachments(tx, id, attachment);
+    await audit(tx, 'edit', 'court', id, { ...changes(old, v), ...(list(attachment).length ? { attachment: [null, list(attachment).map((f) => f.name || 'photo').join(', ')] } : {}) });
   });
 }
 export async function cancelProceeding(id, reason) {

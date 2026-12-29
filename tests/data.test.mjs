@@ -158,3 +158,28 @@ test('demo records can be removed after court entries were added to them', async
   await settingsRepo.removeDemoRecords();
   assert.equal(all('SELECT * FROM fir_records').length + all('SELECT * FROM court_proceedings').length, 0);
 });
+
+test('judicial records typed in the FIR form are stored with the FIR, for the right accused', async () => {
+  const f = newFir('70/2026', ['A', '', 'C']); f.accused[1] = { accused_name: '', father_name: '', address: '', phone: '' }; // an empty card in between
+  const photo = (n) => ({ name: `PDF ${n}/2`, mime: 'image/jpeg', data: 'QUJD' });
+  const id = await firRepo.saveFir({ ...f, judicial: [
+    { accused: [0, 2], p: order('physical', -9, { duration_days: '4', start_date: iso(-9), end_date: iso(-5), next_date: iso(-5) }), files: [photo(1), photo(2)] },
+    { accused: [0], p: order('judicial', -5, { duration_days: '14', next_date: iso(5) }), files: [] },
+    { accused: [2], p: order('discharge', -5, { order_details: 'released' }), files: [] },
+  ] });
+  let [a, c] = (await firRepo.getFir(id)).court;
+  assert.deepEqual([a.accused_name, a.entries.map((e) => e.type), a.status, a.due], ['A', ['physical', 'judicial'], 'judicial', iso(5)]);
+  assert.deepEqual([c.accused_name, c.entries.map((e) => e.type), c.status, c.due], ['C', ['physical', 'discharge'], 'discharged', null]);
+  assert.equal(a.entries[0].attachments.length, 2);
+  // editing the FIR later adds to the history and changes nothing that is there
+  const form = firRepo.firToForm(await firRepo.getFir(id));
+  await firRepo.saveFir({ ...form, accused: [...form.accused, { accused_name: 'D', father_name: '', address: '', phone: '' }], judicial: [{ accused: [2], p: order('judicial', -1), files: [] }] }, id);
+  const court = (await firRepo.getFir(id)).court;
+  assert.deepEqual(court.map((x) => x.entries.length), [2, 2, 1]);
+  assert.equal((await firRepo.getFir(id)).investigation_status, null); // a discharge does not close the FIR
+});
+test('a wrong judicial entry stops the whole FIR from being saved', async () => {
+  await assert.rejects(firRepo.saveFir({ ...newFir('71/2026'), judicial: [{ accused: [0], p: { ...order('judicial', -1), order_date: '' }, files: [] }] }), code('courtNeedDate'));
+  await assert.rejects(firRepo.saveFir({ ...newFir('71/2026'), judicial: [{ accused: [9], p: order('judicial', -1), files: [] }] }), code('courtNeedAccused'));
+  assert.equal(all("SELECT * FROM fir_records WHERE fir_number = '71/2026'").length, 0);
+});

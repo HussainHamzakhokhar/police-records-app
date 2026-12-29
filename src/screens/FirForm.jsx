@@ -1,12 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FileText, User, Users, Search, Gavel, Scale, Send, Flag, Plus, Trash2, CheckCircle2, ClipboardList, Save, ScanLine, ShieldAlert } from 'lucide-react';
 import { useLang } from '../i18n';
 import { Section, TextField, DateField, ChoiceCards, CheckDialog, CheckRow, ConfirmDialog } from '../components/ui';
 import { emptyFir, saveFir, getFir, firToForm, findDuplicateFir } from '../db/firRepo';
+import JudicialRecords from '../components/JudicialRecords';
+import { courtForFir } from '../db/courtRepo';
+import { inOrder, standing } from '../court/status';
 import { recNo } from '../utils/format';
-import { dateMessage } from '../utils/dates';
+import { dateMessage, today } from '../utils/dates';
 import { cnicProblem, firWarnings, formatCnic, formatPhone, formatTime, phoneProblem, timeProblem } from '../utils/checks';
 import { getSetting, setSetting } from '../db/settingsRepo';
+
+// An accused keeps the same key while the form is open, also when another one is removed.
+const keyOf = (a) => (a.id ? `a${a.id}` : a.key || 'first');
+let nextKey = 1;
 
 export default function FirForm({ editId, onDone, nav, notify }) {
   const { t, lang } = useLang();
@@ -17,6 +24,9 @@ export default function FirForm({ editId, onDone, nav, notify }) {
   const [dupId, setDupId] = useState(null);
   const [toCheck, setToCheck] = useState(null);
   const [loading, setLoading] = useState(!!editId);
+  const [court, setCourt] = useState([]); // stored judicial history of each accused
+  const [drafts, setDrafts] = useState([]); // entries that are stored together with the FIR: { id, who: [key], p, files }
+  const judicial = useRef(null);
 
   // new records start with the police station used last time (it can be changed)
   useEffect(() => {
@@ -31,6 +41,7 @@ export default function FirForm({ editId, onDone, nav, notify }) {
         const form = firToForm(rec);
         setHadRemand(!!(form.workflow.police_remand_status || form.workflow.judicial_remand_status));
         setF(form);
+        setCourt(rec.court);
       }
       setLoading(false);
     });
@@ -44,18 +55,35 @@ export default function FirForm({ editId, onDone, nav, notify }) {
   const addItem = (list, blank) => setF((p) => ({ ...p, [list]: [...p[list], blank] }));
   const removeItem = (list, i) => setF((p) => ({ ...p, [list]: p[list].filter((_, j) => j !== i) }));
 
+  const people = f.accused.filter((a) => a.accused_name.trim() || a.id).map((a) => {
+    const stored = court.find((c) => c.id === a.id)?.entries || [];
+    const added = drafts.filter((d) => d.who.includes(keyOf(a))).map((d) => ({ ...d.p, id: d.id, draft: true, files: d.files, attachments: [], cancelled_at: null }));
+    const entries = inOrder([...stored, ...added]);
+    return { id: keyOf(a), accused_name: a.accused_name, entries, ...standing(entries, today()) };
+  });
+  const removeAccused = (i) => {
+    const key = keyOf(f.accused[i]);
+    setDrafts((l) => l.map((d) => ({ ...d, who: d.who.filter((k) => k !== key) })).filter((d) => d.who.length));
+    removeItem('accused', i);
+  };
+
   async function onSave(allowDuplicate = false, checked = false) {
     if (!f.fir_number.trim() && !f.complainant_name.trim()) {
       notify(t('needSomething'), true);
       return;
     }
+    // an entry that is still open in Judicial Records is saved too, never silently dropped
+    const open = await judicial.current?.finish();
+    if (open === false) return;
+    const entries = open || drafts;
     const found = checked ? [] : firWarnings(f);
     if (found.length) { setToCheck(found); return; }
     setSaving(true);
     try {
       const dup = allowDuplicate ? null : await findDuplicateFir(f.fir_number, f.police_station, editId);
       if (dup) { setDupId(dup); return; }
-      const id = await saveFir(f, editId || null);
+      const id = await saveFir({ ...f, judicial: entries.map((d) => ({ accused: d.who.map((k) => f.accused.findIndex((a) => keyOf(a) === k)), p: d.p, files: d.files })) }, editId || null);
+      setDrafts([]);
       if (f.police_station.trim()) setSetting('last_police_station', f.police_station.trim()).catch(() => {});
       setSaved(id);
       window.scrollTo(0, 0);
@@ -82,7 +110,7 @@ export default function FirForm({ editId, onDone, nav, notify }) {
         </div>
         <div className="mt-4 grid gap-3">
           <button className="btn-primary" onClick={() => (editId ? nav.replace : nav.push)('firView', { id: saved })}>{t('viewSaved')}</button>
-          <button className="btn-secondary" onClick={() => { setF(emptyFir()); setSaved(null); onDone?.('new'); }}>{t('enterAnother')}</button>
+          <button className="btn-secondary" onClick={() => { setF(emptyFir()); setCourt([]); setDrafts([]); setSaved(null); onDone?.('new'); }}>{t('enterAnother')}</button>
           <button className="btn-secondary" onClick={() => nav.home()}>{t('backDashboard')}</button>
         </div>
       </div>
@@ -152,7 +180,7 @@ export default function FirForm({ editId, onDone, nav, notify }) {
             <div className="flex items-center justify-between">
               <b className="text-navy-800">{t('accused')} {i + 1}</b>
               {f.accused.length > 1 && (
-                <button className="flex items-center gap-1 text-sm font-semibold text-red-600" onClick={() => removeItem('accused', i)}><Trash2 size={16} />{t('remove')}</button>
+                <button className="flex items-center gap-1 text-sm font-semibold text-red-600" onClick={() => removeAccused(i)}><Trash2 size={16} />{t('remove')}</button>
               )}
             </div>
             <TextField label={t('accusedName')} value={a.accused_name} onChange={(v) => setListItem('accused', i, 'accused_name', v)} />
@@ -161,7 +189,7 @@ export default function FirForm({ editId, onDone, nav, notify }) {
             <TextField label={t('accusedContact')} value={a.phone} onChange={(v) => setListItem('accused', i, 'phone', v)} type="tel" inputMode="tel" dir="ltr" format={formatPhone} check={phoneProblem} />
           </div>
         ))}
-        <button className="btn-ghost" onClick={() => addItem('accused', { accused_name: '', father_name: '', address: '', phone: '' })}>
+        <button className="btn-ghost" onClick={() => addItem('accused', { key: `n${nextKey++}`, accused_name: '', father_name: '', address: '', phone: '' })}>
           <Plus size={18} /> {t('addAccused')}
         </button>
       </Section>
@@ -176,6 +204,11 @@ export default function FirForm({ editId, onDone, nav, notify }) {
         {inv === 'completed' && <DateField label={t('completionDate')} value={f.completion_date} onChange={set('completion_date')} />}
       </Section>
 
+      <JudicialRecords ref={judicial} draft step={++step} people={people} firDate={f.fir_date} notify={notify}
+        reload={() => courtForFir(editId).then(setCourt).catch((e) => notify(e.message, true))}
+        onAdd={(d) => { const list = [...drafts, { ...d, id: 1e12 + nextKey++ }]; setDrafts(list); return list; }}
+        onRemove={(e, a) => setDrafts((l) => l.map((d) => (d.id === e.id ? { ...d, who: d.who.filter((k) => k !== a.id) } : d)).filter((d) => d.who.length))} />
+
       {inv && (
         <Section title={t('arrestStatus')} icon={<ShieldAlert size={20} />} step={++step}>
           <ChoiceCards
@@ -186,7 +219,6 @@ export default function FirForm({ editId, onDone, nav, notify }) {
         </Section>
       )}
 
-      {inv && arrested && !oldRemand && <p className="flex gap-2 rounded-xl bg-sky-100 px-3 py-2 text-sm text-navy-800"><Gavel size={18} className="mt-0.5 shrink-0" />{t('remandNowPerAccused')}</p>}
       {inv && arrested && oldRemand && (
         <Section title={t('oldRemand')} icon={<Gavel size={20} />} step={++step}>
           <p className="font-bold text-navy-800">{t('policeRemand')}</p>

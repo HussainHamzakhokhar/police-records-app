@@ -2,7 +2,7 @@ import { query, transaction, run, persistWeb, nowIso } from './database';
 import { assertDates } from '../utils/dates';
 import { audit, changes } from './audit';
 import { requireAdmin, requireUser } from './session';
-import { courtForFir } from './courtRepo';
+import { courtForFir, insertProceedings } from './courtRepo';
 
 export const WORKFLOW_FIELDS = [
   'police_remand_status', 'police_remand_date', 'police_remand_start_date', 'police_remand_end_date',
@@ -86,14 +86,16 @@ export async function saveFir(fir, id = null) {
     // Accused keep their id when an FIR is edited, so other records can safely point to one accused.
     const before = (await tx.query('SELECT id FROM fir_accused WHERE fir_id = ?', [firId])).map((r) => r.id);
     const kept = new Set();
-    for (const a of fir.accused || []) {
+    const idAt = []; // database id of each accused in the form, by position
+    for (const [i, a] of (fir.accused || []).entries()) {
       if (isBlankPerson(a)) continue;
       const vals = ACCUSED_FIELDS.map((f) => clean(a[f]));
       if (a.id && before.includes(a.id)) {
         kept.add(a.id);
+        idAt[i] = a.id;
         await tx.run(`UPDATE fir_accused SET ${ACCUSED_FIELDS.map((f) => `${f} = ?`).join(', ')} WHERE id = ?`, [...vals, a.id]);
       } else {
-        await tx.run('INSERT INTO fir_accused (fir_id, accused_name, father_name, address, phone) VALUES (?, ?, ?, ?, ?)', [firId, ...vals]);
+        idAt[i] = (await tx.run('INSERT INTO fir_accused (fir_id, accused_name, father_name, address, phone) VALUES (?, ?, ?, ?, ?)', [firId, ...vals])).changes.lastId;
       }
     }
     for (const oldId of before) {
@@ -101,6 +103,12 @@ export async function saveFir(fir, id = null) {
       const used = await tx.query('SELECT 1 AS x FROM court_proceedings WHERE fir_accused_id = ? LIMIT 1', [oldId]);
       if (used.length) throw Object.assign(new Error('This accused has court history and cannot be removed.'), { code: 'accusedHasHistory' });
       await tx.run('DELETE FROM fir_accused WHERE id = ?', [oldId]);
+    }
+    // judicial records entered in the form: [{ accused: [positions], p, files }]. All or nothing with the FIR itself.
+    for (const j of fir.judicial || []) {
+      const ids = j.accused.map((i) => idAt[i]);
+      if (ids.some((x) => !x)) throw Object.assign(new Error('no accused'), { code: 'courtNeedAccused' });
+      await insertProceedings(tx, 'fir', ids, j.p, j.files);
     }
     for (const c of fir.complainants || []) {
       if (isBlankPerson(c)) continue;

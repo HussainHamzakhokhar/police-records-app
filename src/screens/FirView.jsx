@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Pencil, Printer, Share2, Trash2 } from 'lucide-react';
 import { useLang } from '../i18n';
-import CourtSection from '../components/CourtSection';
+import JudicialRecords from '../components/JudicialRecords';
+import { addProceedings } from '../db/courtRepo';
 import { AuditList } from '../components/AdminSettings';
 import { historyOf } from '../db/audit';
 import { isAdmin } from '../db/session';
@@ -80,12 +81,13 @@ export default function FirView({ id, nav, notify }) {
           <p className="whitespace-pre-wrap font-urdu text-[15px]" dir="auto">{fir.incident_description}</p>
         </Section>
       )}
-      <CourtSection owner="fir" recordId={id} people={fir.court} firDate={fir.fir_date} reload={load} notify={notify} />
       <Section title={t('invStatus')}>
         <KV label={t('invStatus')} value={L.inv(fir.investigation_status)} />
         {fir.investigation_status === 'completed' && <KV label={t('completionDate')} value={d(fir.completion_date)} />}
         <KV label={t('arrestStatus')} value={L.arrest(fir.arrest_status)} />
       </Section>
+      <JudicialRecords people={fir.court} firDate={fir.fir_date} reload={load} notify={notify}
+        onAdd={async ({ who, p, files }) => { await addProceedings('fir', who, p, files); await load(); }} />
       {arrested && (w.police_remand_status || w.judicial_remand_status) && (
         <Section title={t('oldRemand')}>
           <KV label={t('policeRemand')} value={L.remand(w.police_remand_status, 'police')} />

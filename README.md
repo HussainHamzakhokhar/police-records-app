@@ -52,7 +52,7 @@ it cannot be recovered, so keep a password-protected backup and consider adding 
 **Dashboard:** totals, pending investigations, remand counts, production dates that are close or have passed, recent FIRs and
 court entries, and quick actions. Tap a number to open that list. The bottom bar opens FIR, Misaal, Accused, Reports and Settings.
 
-**Court and remand** (inside each FIR and Misaal record)
+**Judicial Records** (in the FIR form and in the saved FIR, directly after Investigation Status; in Misaal records it is called Court and remand)
 - Every accused has their own history: physical remand, judicial remand, discharge, and court hearing. One order can be
   saved for several accused at once, with a photo of the order.
 - Status and the next production date come from the newest entry that has not been cancelled. **Discharge is not an acquittal and does not close the FIR.**

@@ -71,10 +71,10 @@ th { background: #e8f1fb; width: 38%; font-weight: bold; }
 function courtTables(people, t) {
   const withEntries = (people || []).filter((p) => p.entries.some((e) => !e.cancelled_at));
   if (!withEntries.length) return '';
-  const head = ['orderDate', 'orderType', 'courtName', 'judgeName', 'remandStartDate', 'remandEndDate', 'nextDate', 'orderDetails'];
+  const head = ['orderDate', 'orderType', 'courtName', 'judgeName', 'duration', 'remandStartDate', 'remandEndDate', 'nextDate', 'orderDetails'];
   return `<h2>${esc(t('courtTitle'))}</h2>` + withEntries.map((p) => `<p><b>${val(p.accused_name)}</b> — ${esc(t(`st_${p.status}`))}</p>
     <table class="grid small"><tr>${head.map((k) => `<th>${esc(t(k).replace(/\s*\(.*\)/, ''))}</th>`).join('')}</tr>
-    ${p.entries.filter((e) => !e.cancelled_at).map((e) => `<tr><td>${d(e.order_date)}</td><td>${esc(t(`type_${e.type}`))}</td><td>${val(e.court_name)}</td><td>${val(e.judge_name)}</td><td>${d(e.start_date)}</td><td>${d(e.end_date)}</td><td>${d(e.next_date)}</td><td>${val([e.order_details, e.remarks].filter(Boolean).join(' — '))}</td></tr>`).join('')}</table>`).join('');
+    ${p.entries.filter((e) => !e.cancelled_at).map((e) => `<tr><td>${d(e.order_date)}</td><td>${esc(t(`type_${e.type}`))}</td><td>${val(e.court_name)}</td><td>${val(e.judge_name)}</td><td>${val(e.duration_days)}</td><td>${d(e.start_date)}</td><td>${d(e.end_date)}</td><td>${d(e.next_date)}</td><td>${val([e.order_details, e.remarks].filter(Boolean).join(' — '))}</td></tr>`).join('')}</table>`).join('');
 }
 
 // A report: { title, note, head: [labels], rows: [[cells]] }

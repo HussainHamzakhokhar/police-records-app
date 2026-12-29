@@ -12,8 +12,8 @@ An offline Android app for police record keeping, in English and Urdu.
 ## Where everything is
 | What | Location |
 |---|---|
-| APK to install on phones | `~/Desktop/PoliceRecords-APK/PoliceRecords-v2.0-release.apk` |
-| Play Store upload file | `~/Desktop/PoliceRecords-APK/PoliceRecords-v2.0-PlayStore.aab` |
+| APK to install on phones | `~/Desktop/PoliceRecords-APK/PoliceRecords-v2.1-release.apk` |
+| Play Store upload file | `~/Desktop/PoliceRecords-APK/PoliceRecords-v2.1-PlayStore.aab` |
 | Play Store guide, listing text, privacy policy | `PLAY-STORE-GUIDE.md`, `PRIVACY-POLICY.md` |
 | Source code | `~/Desktop/police-records-app/` |
 | Full guide (install, use, backup, build) | `~/Desktop/police-records-app/README.md` |
@@ -76,7 +76,7 @@ An offline Android app for police record keeping, in English and Urdu.
 
 ## How to make a new version
 1. Change the code in `src/`
-2. In `android/app/build.gradle`, raise `versionCode` (e.g. 6 → 7) and `versionName` (e.g. "2.1")
+2. In `android/app/build.gradle`, raise `versionCode` (e.g. 7 → 8) and `versionName` (e.g. "2.2")
 3. Build:
    ```bash
    cd ~/Desktop/police-records-app
@@ -103,3 +103,11 @@ Tested on a virtual Android 14 phone with made-up records. **No real phone has b
 | FIR PDF | Pass |
 | Scan from the gallery with the internet off | Works (42 seconds). Read only the FIR number and a phone number |
 | Camera, sharing to other apps, printing on paper, Android 7 to 13, small phones | Not tested |
+
+## Version 2.1: Judicial Records inside the FIR (29 December 2026)
+- `src/components/JudicialRecords.jsx`, directly after Investigation Status in the FIR form (new and edit) and in the saved FIR.
+- Three options: Judicial Remand, Physical Remand, Discharge. Each accused has their own history. No database change.
+- In the form, entries are stored together with the FIR. An entry that is still open is included, or saving stops with a message.
+- A court order can be a photo or a PDF (up to 10 pages; each page is kept as a picture).
+- Misaal records were left as they were, as the owner asked.
+- Tested on the virtual Android 14 phone: all three options, PDF attachment, closing the app, update from the 2.0 release.
