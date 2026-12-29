@@ -8,7 +8,7 @@ The rules below keep old records safe whoever makes the change.
 1. **Never edit an old database migration.** Add a new one at the end of `MIGRATIONS` in `src/db/schema.js`.
 2. **Never delete or rename a column** that is in use. Add a new one instead.
 3. **Never lose the `signing/` folder.** It is not on GitHub on purpose. Without it, phones refuse updates. Keep a copy on a USB stick.
-4. **Never put real FIRs, backups, passwords or server keys** in this folder's commits, tests or screenshots.
+4. **Never put real FIRs, backups, or passwords** in this folder's commits, tests or screenshots.
 5. Raise `versionCode` in `android/app/build.gradle` for every release.
 
 ## Get started on a new computer
@@ -36,7 +36,6 @@ Backup, camera and PDF saving work only in the Android app, not in the browser p
 | PDF and print pages | `src/print/templates.js` |
 | Who may do what | `src/db/session.js`, `src/db/usersRepo.js` |
 | Scanning on the phone | `src/ocr/` |
-| Online Urdu reading server | `ocr-server/` (own README) |
 | Android-only parts (files, PDF, screenshots) | `native/*.java`, then copy to `android/app/src/main/java/pk/policerecords/app/` |
 
 ## Example: add a field to the FIR

@@ -7,13 +7,13 @@ _Developed by HussainDevelopersCompany_
 An offline Android app for police record keeping, in English and Urdu.
 - **FIR Record:** enter and check FIRs with the full investigation workflow.
 - **Police File / Misaal Record (مثل ریکارڈ):** enter and check file movement records.
-- All data stays in a SQLite database on the phone. Internet is used only for the optional online OCR (own server, consent each time).
+- All data stays in a SQLite database on the phone. The app has no internet permission.
 
 ## Where everything is
 | What | Location |
 |---|---|
-| APK to install on phones | `~/Desktop/PoliceRecords-APK/PoliceRecords-v1.2-release.apk` |
-| Play Store upload file | `~/Desktop/PoliceRecords-APK/PoliceRecords-v1.2-PlayStore.aab` |
+| APK to install on phones | `~/Desktop/PoliceRecords-APK/PoliceRecords-v2.0-release.apk` |
+| Play Store upload file | `~/Desktop/PoliceRecords-APK/PoliceRecords-v2.0-PlayStore.aab` |
 | Play Store guide, listing text, privacy policy | `PLAY-STORE-GUIDE.md`, `PRIVACY-POLICY.md` |
 | Source code | `~/Desktop/police-records-app/` |
 | Full guide (install, use, backup, build) | `~/Desktop/police-records-app/README.md` |
@@ -58,7 +58,9 @@ An offline Android app for police record keeping, in English and Urdu.
 3. **Admin/User accounts.** Screenshots and recording are blocked for everyone; only an Admin can allow them. Change history.
 4. New dashboard, navigation, Accused list, Reports, search by court and remand type.
 5. Password-encrypted backup files. Old `.db` backups can still be restored.
-6. Full-form FIR scanning on the phone, plus optional reading on your own Waraq server (`ocr-server/`).
+6. Full-form FIR scanning on the phone. Printed numbers read best; Urdu Nastaliq reads poorly and usually has to be typed.
+   A better reader on an own server (Waraq) was built and measured, then removed: the owner decided the app stays offline (29 Dec 2026).
+   It is in the git history, commit "OCR server: straighten tilted pages".
 7. Database migrations 3 to 5 only add columns and tables; no old value is changed.
 
 ## Testing status
@@ -74,7 +76,7 @@ An offline Android app for police record keeping, in English and Urdu.
 
 ## How to make a new version
 1. Change the code in `src/`
-2. In `android/app/build.gradle`, raise `versionCode` (e.g. 3 → 4) and `versionName` (e.g. "1.3")
+2. In `android/app/build.gradle`, raise `versionCode` (e.g. 6 → 7) and `versionName` (e.g. "2.1")
 3. Build:
    ```bash
    cd ~/Desktop/police-records-app
@@ -86,3 +88,18 @@ An offline Android app for police record keeping, in English and Urdu.
 4. The new APK is created at `android/app/build/outputs/apk/release/app-release.apk`
    and the Play Store bundle at `android/app/build/outputs/bundle/release/app-release.aab`
 5. Install it over the old app. **Never uninstall first**, because that deletes the records
+
+## What was tested on Android (29 December 2026)
+Tested on a virtual Android 14 phone with made-up records. **No real phone has been tested yet.**
+
+| Check | Result |
+|---|---|
+| v1.2 release updated to 2.0 release, old record kept | Pass |
+| v1.3 debug backup restored into 2.0 | Pass |
+| Admin set-up, sign-in, auto-lock, half-filled form kept | Pass |
+| Screenshots blocked at start; Admin setting changes it | Pass |
+| Court order saved, still there after the app is closed | Pass |
+| Encrypted backup: saved, unreadable, wrong password refused, restored | Pass |
+| FIR PDF | Pass |
+| Scan from the gallery with the internet off | Works (42 seconds). Read only the FIR number and a phone number |
+| Camera, sharing to other apps, printing on paper, Android 7 to 13, small phones | Not tested |

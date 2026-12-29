@@ -7,7 +7,6 @@ import { changeOwnPin, goodPin } from '../db/usersRepo';
 import { currentUser, isAdmin } from '../db/session';
 import AdminSettings from '../components/AdminSettings';
 import { PoliceNative } from '../native/policeNative';
-import OnlineOcrSettings from '../components/OnlineOcrSettings';
 
 export default function Settings({ nav, notify, onCapture, onSignOut }) {
   const { t, lang, setLang } = useLang();
@@ -55,7 +54,6 @@ export default function Settings({ nav, notify, onCapture, onSignOut }) {
       {admin && <AdminSettings notify={notify} onCapture={onCapture} />}
       {admin && <button className="btn-secondary w-full" onClick={() => nav.push('backup')}><DatabaseBackup size={20} />{t('backupRestore')}</button>}
 
-      {admin && <OnlineOcrSettings notify={notify} />}
 
       {admin && <Section title={t('demoTitle')} icon={<FlaskConical size={20} />}>
         <p className="text-[15px] text-slate-600">{t('demoDesc')}</p>

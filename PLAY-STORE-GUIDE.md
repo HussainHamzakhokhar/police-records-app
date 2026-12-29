@@ -29,7 +29,7 @@ The file to upload is **`~/Desktop/PoliceRecords-APK/PoliceRecords-v1.2-PlayStor
 | App access | The app asks for an Admin name and PIN on first start; say that the reviewer can choose any name and PIN |
 | Content rating | Fill in the questionnaire: Reference/Utility, no violence or graphic content → usually rated "Everyone" |
 | Target audience | 18+ |
-| Data safety | ⚠️ v2.0 has internet permission for the optional online OCR. Declare that scanned pages may be sent to the organisation's own server, with consent, and are not stored |
+| Data safety | "No data collected", "No data shared". The app has no internet permission |
 | Government app | **No**. This is an independent tool and isn't made by or for a government body |
 | Financial features, health, news | None |
 
@@ -66,7 +66,7 @@ SEARCH, PRINT AND EXPORT
 • Export to CSV (Excel)
 
 PRIVATE AND SECURE
-• Works offline. A scanned page goes to your own server only if you agree
+• Works fully offline, with no internet permission
 • Records stay on your phone. Nothing is uploaded
 • Admin and User accounts with PIN sign-in
 • Court orders and remand history for each accused

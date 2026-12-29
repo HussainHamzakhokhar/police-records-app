@@ -110,6 +110,7 @@ export default function Backup({ notify, onRestored }) {
         <TextField label={t('encPassword')} type="password" dir="ltr" value={pw} onChange={setPw} testId="backup-pw" />
         <TextField label={t('encRepeat')} type="password" dir="ltr" value={pw2} onChange={setPw2} testId="backup-pw2" />
         <button className="btn-primary w-full" disabled={busy} onClick={createBackup} data-testid="backup-create"><DatabaseBackup size={22} />{t('createBackup')}</button>
+        {busy && <p className="text-center text-sm font-semibold text-sky-800" data-testid="backup-wait">{t('encWait')}</p>}
       </Section>
 
       <Section title={t('restoreTitle')} icon={<Upload size={20} />}>

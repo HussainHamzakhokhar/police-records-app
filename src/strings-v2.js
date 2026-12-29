@@ -46,6 +46,7 @@ const T = {
   chkOrderBeforeFir: ['The order date is before the FIR date', 'حکم کی تاریخ ایف آئی آر کی تاریخ سے پہلے ہے'], chkSameOrder: ['The same type of order with this date already exists', 'اسی تاریخ کا اسی قسم کا حکم پہلے سے درج ہے'], chkPhysical15: ['Physical remand adds up to more than 15 days', 'جسمانی ریمانڈ کی کل مدت 15 دن سے زیادہ ہے'],
   orderType: ['Order', 'حکم'],
   // backup
+  encWait: ['Please wait. This can take up to a minute on an older phone.', 'براہ کرم انتظار کریں۔ پرانے فون پر ایک منٹ تک لگ سکتا ہے۔'],
   encTitle: ['Backup password', 'بیک اپ پاس ورڈ'], encText: ['The backup is encrypted with this password. Without it nobody, including the developer, can open the file.', 'بیک اپ اس پاس ورڈ سے محفوظ ہوتا ہے۔ اس کے بغیر کوئی بھی، ڈویلپر بھی، فائل نہیں کھول سکتا۔'], encPassword: ['Password (8 or more characters)', 'پاس ورڈ (کم از کم 8 حروف)'], encRepeat: ['Repeat password', 'پاس ورڈ دوبارہ'], encShort: ['Use at least 8 characters', 'کم از کم 8 حروف لکھیں'], encMismatch: ['The passwords are different', 'پاس ورڈ ایک جیسے نہیں'], encOpen: ['This backup is encrypted. Enter its password.', 'یہ بیک اپ محفوظ شدہ ہے۔ اس کا پاس ورڈ لکھیں۔'], encWrong: ['Wrong password or damaged file', 'غلط پاس ورڈ یا خراب فائل'], open: ['Open', 'کھولیں'],
 };
 const pick = (i) => Object.fromEntries(Object.entries(T).map(([k, v]) => [k, v[i]]));

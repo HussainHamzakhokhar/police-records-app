@@ -1,5 +1,6 @@
 package pk.policerecords.app;
 
+import android.provider.DocumentsContract;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
@@ -17,6 +18,8 @@ import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import android.view.View;
 import android.view.WindowManager;
+import java.security.DigestOutputStream;
+import java.security.MessageDigest;
 import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -71,7 +74,6 @@ import java.util.Locale;
  * - restore: user picks a .db file -> validated -> current DB saved as safety copy -> replaced
  * - autoBackup: one private copy per day, last 7 kept
  * - PDF: draws a record sheet into a PDF file, then view / share when the user asks
- * - secrets: the online reading key, encrypted by the Android Keystore
  * - print: renders an HTML record sheet with Android's print service (includes "Save as PDF")
  * No permissions are needed: the Storage Access Framework grants access per file.
  */
@@ -243,11 +245,53 @@ public class PoliceNativePlugin extends Plugin {
             call.reject("Database file not found");
             return;
         }
-        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-        i.addCategory(Intent.CATEGORY_OPENABLE);
-        i.setType("application/octet-stream");
-        i.putExtra(Intent.EXTRA_TITLE, call.getString("filename", "police_records_backup_" + ts() + ".db"));
-        startActivityForResult(call, i, "onSaveDatabase");
+        String password = call.getString("password", "");
+        if (password.length() < 8) {
+            call.reject("A backup password is required");
+            return;
+        }
+        // The encrypted copy is made and checked before the user picks a place. Preparing the key takes several
+        // seconds on a slow phone; doing it afterwards could leave an empty file if the app was closed meanwhile.
+        new Thread(() -> {
+            try {
+                SecretKey key;
+                try (InputStream in = new BufferedInputStream(new FileInputStream(dbFile())); OutputStream out = new FileOutputStream(readyBackup())) {
+                    key = encrypt(in, out, password);
+                }
+                verifyBackup(readyBackup(), dbFile(), key);
+            } catch (Exception e) {
+                readyBackup().delete();
+                call.reject("Backup failed: " + e.getMessage());
+                return;
+            }
+            getBridge().executeOnMainThread(() -> {
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("application/octet-stream");
+                i.putExtra(Intent.EXTRA_TITLE, call.getString("filename", "police_records_backup_" + ts() + ".prb"));
+                startActivityForResult(call, i, "onSaveDatabase");
+            });
+        }).start();
+    }
+
+    private File readyBackup() {
+        return new File(getContext().getCacheDir(), "backup_ready.prb");
+    }
+
+    /** Opens the new backup again and compares it with the database, byte for byte. */
+    private static void verifyBackup(File backup, File original, SecretKey key) throws Exception {
+        MessageDigest made = MessageDigest.getInstance("SHA-256"), source = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new BufferedInputStream(new FileInputStream(backup)); OutputStream out = new DigestOutputStream(new ByteArrayOutputStream() {
+            @Override public synchronized void write(byte[] b, int off, int len) { }
+        }, made)) {
+            decrypt(in, out, null, key);
+        }
+        try (InputStream in = new FileInputStream(original)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) source.update(buf, 0, n);
+        }
+        if (!Arrays.equals(made.digest(), source.digest())) throw new Exception("the copy did not match");
     }
 
     @ActivityCallback
@@ -255,26 +299,35 @@ public class PoliceNativePlugin extends Plugin {
         if (call == null) return;
         JSObject r = new JSObject();
         if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            readyBackup().delete();
             r.put("saved", false);
             call.resolve(r);
             return;
         }
         Uri uri = result.getData().getData();
-        String password = call.getString("password", "");
-        if (password.length() < 8) {
-            call.reject("A backup password is required");
-            return;
-        }
         new Thread(() -> {
-            try (InputStream in = new BufferedInputStream(new FileInputStream(dbFile())); OutputStream out = getContext().getContentResolver().openOutputStream(uri, "wt")) {
-                encrypt(in, out, password);
+            File ready = readyBackup();
+            try {
+                if (ready.length() == 0) throw new Exception("please try again");
+                long copied = 0;
+                try (InputStream in = new FileInputStream(ready); OutputStream out = getContext().getContentResolver().openOutputStream(uri, "wt")) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) { out.write(buf, 0, n); copied += n; }
+                    out.flush();
+                }
+                if (copied != ready.length()) throw new Exception("the file was not written completely");
                 String name = displayName(uri);
                 r.put("saved", true);
                 r.put("displayName", name);
                 r.put("location", friendlyLocation(uri, name));
                 call.resolve(r);
             } catch (Exception e) {
+                // never leave a broken file that looks like a backup
+                try { DocumentsContract.deleteDocument(getContext().getContentResolver(), uri); } catch (Exception ignored) { }
                 call.reject("Backup failed: " + e.getMessage());
+            } finally {
+                ready.delete();
             }
         }).start();
     }
@@ -606,6 +659,7 @@ public class PoliceNativePlugin extends Plugin {
     public void cleanTemp(PluginCall call) {
         clear(pdfDir());
         clearCameraFiles();
+        readyBackup().delete();
         call.resolve();
     }
 
@@ -707,7 +761,7 @@ public class PoliceNativePlugin extends Plugin {
         return c;
     }
 
-    private static void encrypt(InputStream in, OutputStream rawOut, String password) throws Exception {
+    private static SecretKey encrypt(InputStream in, OutputStream rawOut, String password) throws Exception {
         byte[] salt = new byte[16], nonce = new byte[8];
         SecureRandom random = new SecureRandom();
         random.nextBytes(salt);
@@ -732,15 +786,21 @@ public class PoliceNativePlugin extends Plugin {
             if (last) break;
         }
         out.flush();
+        return key;
     }
 
     private static void decrypt(InputStream rawIn, OutputStream out, String password) throws Exception {
+        decrypt(rawIn, out, password, null);
+    }
+
+    /** knownKey saves preparing the key a second time when a backup that was just made is checked. */
+    private static void decrypt(InputStream rawIn, OutputStream out, String password, SecretKey knownKey) throws Exception {
         DataInputStream in = new DataInputStream(rawIn);
         byte[] magic = new byte[MAGIC.length], salt = new byte[16], nonce = new byte[8];
         in.readFully(magic);
         in.readFully(salt);
         in.readFully(nonce);
-        SecretKey key = backupKey(password, salt);
+        SecretKey key = knownKey != null ? knownKey : backupKey(password, salt);
         for (int n = 0; ; n++) {
             int len = in.readInt();
             boolean last = in.readBoolean();
@@ -785,56 +845,4 @@ public class PoliceNativePlugin extends Plugin {
         }).start();
     }
 
-    // ---------------- secrets: encrypted with a key that never leaves the phone's Keystore ----------------
-    private static final String SECRET_KEY = "police_records_secrets";
-
-    private SharedPreferences secrets() {
-        return getContext().getSharedPreferences("secrets", Context.MODE_PRIVATE);
-    }
-
-    private SecretKey secretKey() throws Exception {
-        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
-        ks.load(null);
-        if (ks.containsAlias(SECRET_KEY)) return (SecretKey) ks.getKey(SECRET_KEY, null);
-        KeyGenerator g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-        g.init(new KeyGenParameterSpec.Builder(SECRET_KEY, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
-        return g.generateKey();
-    }
-
-    @PluginMethod
-    public void secretSet(PluginCall call) {
-        try {
-            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-            c.init(Cipher.ENCRYPT_MODE, secretKey());
-            byte[] data = c.doFinal(call.getString("value", "").getBytes(StandardCharsets.UTF_8));
-            String stored = Base64.encodeToString(c.getIV(), Base64.NO_WRAP) + ":" + Base64.encodeToString(data, Base64.NO_WRAP);
-            secrets().edit().putString(call.getString("key"), stored).apply();
-            call.resolve();
-        } catch (Exception e) {
-            call.reject("The key could not be stored safely");
-        }
-    }
-
-    @PluginMethod
-    public void secretGet(PluginCall call) {
-        JSObject r = new JSObject();
-        r.put("value", JSObject.NULL);
-        String stored = secrets().getString(call.getString("key"), null);
-        if (stored != null) {
-            try {
-                String[] p = stored.split(":");
-                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-                c.init(Cipher.DECRYPT_MODE, secretKey(), new GCMParameterSpec(128, Base64.decode(p[0], Base64.NO_WRAP)));
-                r.put("value", new String(c.doFinal(Base64.decode(p[1], Base64.NO_WRAP)), StandardCharsets.UTF_8));
-            } catch (Exception ignored) {} // unreadable: behave as not connected
-        }
-        call.resolve(r);
-    }
-
-    @PluginMethod
-    public void secretDelete(PluginCall call) {
-        secrets().edit().remove(call.getString("key")).apply();
-        call.resolve();
-    }
 }

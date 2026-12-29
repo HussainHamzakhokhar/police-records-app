@@ -13,18 +13,9 @@ It also stores your app settings (language, and user names, and PINs in hashed f
 ## Where the data is kept
 - All records are kept **only on your phone**, in the app's private storage.
 - Reading a scanned document happens **on the phone** by default.
-- The internet is used for one optional feature only, **Improve with Online OCR** (see below). It is off until an
-  administrator connects your organisation's own server.
+- The app has no internet permission. Nothing is sent anywhere.
 - We (the developer) **do not collect, receive, sell or share** any data. There are no ads, analytics or tracking.
 - Android cloud backup of the app is turned off.
-
-## Improve with Online OCR (optional)
-- The app asks for your agreement **for every document**. Without it, nothing is sent.
-- A picture of that one page is sent over an encrypted (HTTPS) connection to the server your organisation runs.
-  It is not sent to the developer or to any commercial OCR company.
-- The server software keeps the picture in memory only and drops it as soon as reading ends. The text is dropped when the
-  phone has received it, or after 5 minutes. Neither is written to disk or to a log.
-- Your organisation is responsible for running that server safely.
 
 ## Backups, exports and printing
 Backup files, CSV exports and printed/PDF copies are created **only when you choose to**, and are saved to a

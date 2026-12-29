@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, CheckCircle2, ChevronDown, CloudUpload, FileText, Image as ImageIcon, Maximize, Plus, RotateCcw, RotateCw, Save, ScanLine, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react';
+import { Camera, CheckCircle2, ChevronDown, FileText, Image as ImageIcon, Maximize, Plus, RotateCcw, RotateCw, Save, ScanLine, Trash2, TriangleAlert } from 'lucide-react';
 import { useLang } from '../i18n';
 import { Section, TextField, DateField, CheckDialog, CheckRow, ConfirmDialog } from '../components/ui';
 import CropCanvas from '../components/CropCanvas';
@@ -13,9 +13,8 @@ import { recNo } from '../utils/format';
 import { cnicProblem, firWarnings, formatCnic, formatPhone, formatTime, misaalWarnings, phoneProblem, timeProblem } from '../utils/checks';
 import { cleanPage, findPage, fullQuad, loadImage, quadIsValid, rotate, straighten } from '../ocr/image';
 import { LANGUAGES, readOffline } from '../ocr/offline';
-import { onlineConfig, readOnline } from '../ocr/online';
 import { extractFields } from '../ocr/fields';
-import { fillForm, flagFor, mergeSecond } from '../ocr/review';
+import { fillForm, flagFor } from '../ocr/review';
 
 const FIR_KEYS = ['police_station', 'district', 'fir_number', 'dafa_muqadma', 'fir_date', 'fir_time', 'occurrence_date', 'occurrence_time', 'occurrence_place', 'complainant_name', 'complainant_father_name', 'complainant_address', 'complainant_phone', 'complainant_cnic', 'incident_description', 'io_details', 'police_officials'];
 const MISAAL_KEYS = ['police_station', 'misaal_number', 'muqadma_number', 'record_date', 'subject'];
@@ -36,7 +35,6 @@ export default function Scan({ kind = 'fir', nav, notify }) {
   const [reading, setReading] = useState(null);
   const [form, setForm] = useState(null);
   const [meta, setMeta] = useState({});
-  const [edited, setEdited] = useState(new Set());
   const [showRaw, setShowRaw] = useState(false);
   const [keepRaw, setKeepRaw] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -44,17 +42,12 @@ export default function Scan({ kind = 'fir', nav, notify }) {
   const [savedId, setSavedId] = useState(null);
   const [dupId, setDupId] = useState(null);
   const [unusual, setUnusual] = useState(null);
-  const [online, setOnline] = useState(null); // { url } when a server is connected
-  const [askConsent, setAskConsent] = useState(false);
-  const [consent, setConsent] = useState(false);
   const [pdf, setPdf] = useState(null); // { page, pages }
   const page = useRef(null); // the straightened page
   const camera = useRef(null);
   const gallery = useRef(null);
-  const abort = useRef(null);
 
-  useEffect(() => { onlineConfig().then((c) => setOnline(c && { url: c.url })).catch(() => {}); }, []);
-  useEffect(() => () => { abort.current?.abort(); PoliceNative.clearScanTemp().catch(() => {}); }, []);
+  useEffect(() => () => { PoliceNative.clearScanTemp().catch(() => {}); }, []);
 
   function open(canvas) {
     setOriginal(canvas); setTurns(0); setSource(canvas); setQuad(findPage(canvas)); setStep('adjust');
@@ -83,7 +76,7 @@ export default function Scan({ kind = 'fir', nav, notify }) {
     setTurns(n); setSource(c); setQuad(findPage(c));
   }
   const reset = () => {
-    setStep('pick'); setOriginal(null); setSource(null); setReading(null); setForm(null); setMeta({}); setEdited(new Set());
+    setStep('pick'); setOriginal(null); setSource(null); setReading(null); setForm(null); setMeta({});
     setChecked(false); setKeepRaw(false); setSavedId(null); setPdf(null); page.current = null;
   };
 
@@ -99,7 +92,7 @@ export default function Scan({ kind = 'fir', nav, notify }) {
         const last = await getSetting('last_police_station').catch(() => null);
         if (last) { f.police_station = last; m.police_station = { value: last, conf: 0, how: 'last' }; }
       }
-      setForm(f); setMeta(m); setEdited(new Set()); setChecked(false);
+      setForm(f); setMeta(m); setChecked(false);
       setReading({ ...result, imageUrl: page.current.toDataURL('image/jpeg', 0.82) });
       setStep('review'); window.scrollTo(0, 0);
       PoliceNative.clearScanTemp().catch(() => {});
@@ -109,29 +102,10 @@ export default function Scan({ kind = 'fir', nav, notify }) {
     }
   }
 
-  async function improve() {
-    setAskConsent(false);
-    abort.current = new AbortController();
-    setProgress({ stage: 'sending', progress: 0 }); setStep('working');
-    try {
-      const result = await readOnline(page.current, { consent, onProgress: setProgress, signal: abort.current.signal });
-      const r = mergeSecond(form, meta, extractFields(result, { kind, today: today() }), edited);
-      setForm(r.form); setMeta(r.meta); setChecked(false);
-      setReading((old) => ({ ...result, imageUrl: old.imageUrl }));
-      notify(t('onlineDone'));
-    } catch (err) {
-      // the offline result stays exactly as it was
-      notify(`${t(`onlineErr_${err.code}`)} ${t('onlineKept')}`, err.code !== 'cancelled');
-    } finally {
-      setConsent(false); abort.current = null; setStep('review');
-    }
-  }
-
-  const touch = (k) => { setEdited((s) => new Set(s).add(k)); setMeta((m) => { const n = { ...m }; delete n[k]; return n; }); };
+  const touch = (k) => { setMeta((m) => { const n = { ...m }; delete n[k]; return n; }); };
   const set = (k) => (v) => { touch(k); setForm((f) => ({ ...f, [k]: v })); };
   const setAccused = (i, k) => (v) => { touch(`accused.${i}.${k}`); setForm((f) => ({ ...f, accused: f.accused.map((a, n) => (n === i ? { ...a, [k]: v } : a)) })); };
   const editAccusedList = (fn) => {
-    setEdited((s) => new Set(s).add('accused.*'));
     setMeta((m) => Object.fromEntries(Object.entries(m).filter(([k]) => !k.startsWith('accused.'))));
     setForm((f) => ({ ...f, accused: fn(f.accused) }));
   };
@@ -179,17 +153,15 @@ export default function Scan({ kind = 'fir', nav, notify }) {
   );
 
   if (step === 'working') {
-    const isOnline = !!abort.current;
     const pct = Math.round((progress.progress || 0) * 100);
-    const label = { recognizing: 'scanReading', prepare: 'scanPreparing', sending: 'onlineSending', waiting: 'onlineWaiting', reading: 'onlineReading' }[progress.stage] || 'scanLoadingEngine';
+    const label = { recognizing: 'scanReading', prepare: 'scanPreparing' }[progress.stage] || 'scanLoadingEngine';
     return (
       <div className="p-6 text-center" data-testid="scan-working">
         <ScanLine size={64} className="mx-auto animate-pulse text-sky-600" />
         <p className="mt-4 text-lg font-bold text-navy-900">{t(label)}</p>
         <div className="mx-auto mt-4 h-3 w-full max-w-xs overflow-hidden rounded-full bg-slate-200"><div className="h-full bg-sky-500 transition-all" style={{ width: `${Math.max(8, pct)}%` }} /></div>
         <p className="mt-2 text-sm text-slate-500" dir="ltr">{pct ? `${pct}%` : ''}</p>
-        <p className="mt-6 text-sm text-slate-500">{t(isOnline ? 'onlineWorkingNote' : 'scanOfflineNote')}</p>
-        {isOnline && <button className="btn-secondary mx-auto mt-6" onClick={() => abort.current?.abort()} data-testid="online-cancel">{t('cancel')}</button>}
+        <p className="mt-6 text-sm text-slate-500">{t('scanOfflineNote')}</p>
       </div>
     );
   }
@@ -210,12 +182,7 @@ export default function Scan({ kind = 'fir', nav, notify }) {
         )}
         <Section title={t('scanImage')} icon={<ImageIcon size={20} />}>
           <img src={reading.imageUrl} alt="" className="mx-auto max-h-80 rounded-xl border border-slate-200" data-testid="scan-image" />
-          <p className="text-center text-sm text-slate-500" dir="ltr">{t('ocrConf')}: {Math.round(reading.confidence)}% · {t(reading.engine === 'online' ? 'engineOnline' : 'engineOffline')} · {(reading.ms / 1000).toFixed(0)}s</p>
-          {reading.engine !== 'online' && (online ? (
-            <button className="btn-primary w-full" onClick={() => { setConsent(false); setAskConsent(true); }} data-testid="online-improve"><CloudUpload size={22} />{t('onlineImprove')}</button>
-          ) : (
-            <button className="btn-secondary w-full" onClick={() => notify(t('onlineNotSet'), true)} data-testid="online-improve"><CloudUpload size={22} />{t('onlineImprove')}</button>
-          ))}
+          <p className="text-center text-sm text-slate-500" dir="ltr">{t('ocrConf')}: {Math.round(reading.confidence)}% · {(reading.ms / 1000).toFixed(0)}s</p>
         </Section>
         <Section title={t('scanRawText')}>
           <button className="flex w-full items-center justify-between text-sm font-bold text-sky-700" onClick={() => setShowRaw((s) => !s)}>
@@ -291,24 +258,6 @@ export default function Scan({ kind = 'fir', nav, notify }) {
 
         <ConfirmDialog open={!!dupId} title={t('dupTitle')} body={t('dupBody')} confirmLabel={t('dupSave')} cancelLabel={t('cancel')} onCancel={() => setDupId(null)} onConfirm={() => { setDupId(null); save(true, true); }} />
         <CheckDialog items={unusual} onFix={() => setUnusual(null)} onSave={() => { setUnusual(null); save(false, true); }} />
-        {askConsent && (
-          <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/50 p-3 sm:items-center" data-testid="online-consent">
-            <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
-              <h3 className="flex items-center gap-2 text-lg font-bold text-navy-900"><ShieldCheck size={22} className="text-sky-600" />{t('consentTitle')}</h3>
-              <ul className="mt-3 list-disc space-y-1.5 ps-5 text-[15px] text-slate-700">
-                <li>{t('consentWhat')}</li>
-                <li>{t('consentWhere')} <b className="break-all" dir="ltr">{online.url}</b></li>
-                <li>{t('consentDelete')}</li>
-              </ul>
-              <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{t('consentSensitive')}</p>
-              <div className="mt-3" data-testid="consent-check"><CheckRow label={t('consentAgree')} checked={consent ? 1 : 0} onChange={(v) => setConsent(!!v)} /></div>
-              <div className="mt-4 grid grid-cols-2 gap-3">
-                <button className="btn-secondary" onClick={() => setAskConsent(false)}>{t('consentNo')}</button>
-                <button className="btn-primary" disabled={!consent} onClick={improve} data-testid="consent-send">{t('consentYes')}</button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     );
   }

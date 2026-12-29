@@ -3,8 +3,7 @@
 An offline Android app for keeping **FIR records** and **Police File / Misaal (مثل) records**.
 It works in **English and Urdu**. Tap the language button at the top of any screen to switch.
 
-- Works fully offline. The internet is used only for the optional **Improve with Online OCR**, which sends one scanned page to
-  **your own server** after the user agrees (see `ocr-server/README.md`).
+- Works fully offline. The app has no internet permission, so Android itself blocks any connection.
 - Data is kept in a local **SQLite** database in the app's private storage.
 - The app only stores the records you type in. It does not investigate anything, make legal decisions, or upload data by itself.
 
@@ -99,12 +98,11 @@ after the FIR date, the same accused twice, or physical remand of more than 15 d
   | Add and edit records and court orders, scan, search, PDF, print | ✓ | ✓ |
   | Delete a record, cancel a court entry | | ✓ |
   | CSV export, backup, restore | | ✓ |
-  | Users, screenshots setting, OCR server, demo records, full change history | | ✓ |
+  | Users, screenshots setting, demo records, full change history | | ✓ |
 - **Sign-in:** the app locks after more than a minute in the background. A half-filled form is still there when the same person signs in again.
   After 5 wrong PINs it makes you wait 30 seconds, then longer (up to 15 minutes). PINs are stored only as salted PBKDF2 hashes.
 - **Screenshots and screen recording:** blocked for everyone. The Admin can allow them for Admins only or for everyone.
 - These rules protect the app's screens. They cannot stop someone photographing the phone, or a person with full control of a rooted phone.
-- **Online OCR server:** connect or disconnect your own Urdu reading server with a one-time code.
 - **Demo records:** adds sample records marked `DEMO-…` so you can try the app, and removes them again.
 
 ---
@@ -151,9 +149,8 @@ src/
   court/status.js       works out remand status and due dates
   screens/              SignIn, Home, Fir*, Misaal*, Accused, Reports, Scan, Backup, Settings
   print/templates.js    printable sheets, PDF + CSV
-  ocr/                  image clean-up, offline reader (Tesseract), online client, field finder, review rules
+  ocr/                  image clean-up, offline reader (Tesseract), field finder, review rules
   native/policeNative.js  JS bridge to the native plugin
-ocr-server/             the self-hosted Urdu OCR server (Python) and its installation guide
 tests/                  run with: node --test tests/*.test.mjs
 native/                 master copies of the Java files (also in android/app/src/main/java/…)
 android/                Android Studio / Gradle project

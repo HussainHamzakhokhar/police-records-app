@@ -1,7 +1,0 @@
-{$DOMAIN} {
-	request_body {
-		max_size 7MB
-	}
-	reverse_proxy ocr:8080
-	header Strict-Transport-Security "max-age=31536000"
-}
